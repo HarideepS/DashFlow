@@ -23,6 +23,11 @@ class AppDrawerActivity : AppCompatActivity() {
     private lateinit var adapter: AppAdapter
     private var isPickerMode = false
 
+    private val visibility by lazy { DrawerVisibility(this) }
+    private var installed: List<AppInfo> = emptyList()
+    private var hiddenTab = false
+    private var loaded = false
+
     companion object {
         const val ACTION_PICK_APP = "com.automotive.swiftlauncher.PICK_APP"
         const val EXTRA_SELECTED_PACKAGE = "extra_selected_package"
@@ -45,13 +50,16 @@ class AppDrawerActivity : AppCompatActivity() {
             binding.editSearch.hint = getString(R.string.rebind_prompt)
         }
 
+        hiddenTab = savedInstanceState?.getBoolean("hiddenTab") ?: false
         setupRecyclerView()
         setupListeners()
+        refresh()
         loadInstalledApps()
     }
 
     private fun setupRecyclerView() {
-        adapter = AppAdapter(emptyList()) { app ->
+        val hold: ((AppInfo) -> Unit)? = if (isPickerMode) null else ::toggleVisibility
+        adapter = AppAdapter(hold) { app ->
             if (isPickerMode) {
                 val data = Intent().apply {
                     putExtra(EXTRA_SELECTED_PACKAGE, app.packageName)
@@ -70,6 +78,8 @@ class AppDrawerActivity : AppCompatActivity() {
     }
 
     private fun setupListeners() {
+        binding.tabVisible.setOnClickListener { selectTab(false) }
+        binding.tabHidden.setOnClickListener { selectTab(true) }
         binding.btnCloseDrawer.setOnClickListener {
             finish()
         }
@@ -77,10 +87,61 @@ class AppDrawerActivity : AppCompatActivity() {
         binding.editSearch.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                adapter.filter(s?.toString().orEmpty())
+                refresh()
             }
             override fun afterTextChanged(s: Editable?) {}
         })
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("hiddenTab", hiddenTab)
+        super.onSaveInstanceState(outState)
+    }
+
+    private fun selectTab(hidden: Boolean) {
+        if (hiddenTab == hidden) return
+        hiddenTab = hidden
+        binding.editSearch.text.clear()
+        binding.recyclerApps.scrollToPosition(0)
+        refresh()
+    }
+
+    private fun toggleVisibility(app: AppInfo) {
+        val hide = !hiddenTab
+        visibility.setHidden(app.packageName, hide)
+        refresh()
+        val message = if (hide) "Hidden: ${app.label}" else "Restored: ${app.label}"
+        com.google.android.material.snackbar.Snackbar.make(binding.root, message,
+            com.google.android.material.snackbar.Snackbar.LENGTH_LONG)
+            .setAction("Undo") {
+                visibility.setHidden(app.packageName, !hide)
+                refresh()
+            }.show()
+    }
+
+    private fun refresh() {
+        val query = binding.editSearch.text.toString().trim()
+        val results = visibility.filter(installed, hiddenTab, query)
+        adapter.updateData(results)
+        val accent = android.graphics.Color.parseColor(PreferenceHelper(this).accentColor)
+        listOf(binding.tabVisible, binding.tabHidden).forEachIndexed { i, tab ->
+            val selected = (i == 1) == hiddenTab
+            tab.isSelected = selected
+            tab.setTextColor(if (selected) accent else android.graphics.Color.parseColor("#B8C5D9"))
+            tab.background = if (selected) android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 14 * resources.displayMetrics.density
+                setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(accent, 36))
+            } else null
+        }
+        binding.drawerHint.text = when {
+            !loaded -> "Loading apps…"
+            results.isEmpty() && query.isNotEmpty() -> "No matching apps in this tab"
+            results.isEmpty() && hiddenTab -> "No hidden apps. Hold an app in All apps to hide it."
+            results.isEmpty() -> "No visible apps. Check Hidden apps."
+            isPickerMode -> "Tap to select an app"
+            hiddenTab -> "Tap to open   ·   Hold to restore to All apps"
+            else -> "Hold an app to move it to Hidden apps"
+        }
     }
 
     private fun loadInstalledApps() {
@@ -105,7 +166,9 @@ class AppDrawerActivity : AppCompatActivity() {
                 list.sort()
                 list
             }
-            adapter.updateData(appList)
+            installed = appList
+            loaded = true
+            refresh()
         }
     }
 

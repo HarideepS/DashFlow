@@ -1,69 +1,13 @@
-<?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
-    xmlns:tools="http://schemas.android.com/tools"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="#E60A0D13"
-    android:orientation="vertical"
-    android:padding="20dp">
-
-    <!-- Header bar with search and close -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="52dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
-
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:background="@drawable/bg_toggle_pill"
-            android:gravity="center_vertical"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp">
-
-            <ImageView
-                android:layout_width="22dp"
-                android:layout_height="22dp"
-                android:src="@drawable/ic_search" />
-
-            <EditText
-                android:id="@+id/editSearch"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:layout_marginStart="12dp"
-                android:background="@null"
-                android:hint="@string/search_apps"
-                android:imeOptions="actionDone"
-                android:inputType="text"
-                android:maxLines="1"
-                android:textColor="@color/text_primary"
-                android:textColorHint="@color/text_tertiary"
-                android:textSize="16sp" />
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto" xmlns:tools="http://schemas.android.com/tools" android:layout_width="match_parent" android:layout_height="match_parent" android:background="#E60A0D13" android:orientation="vertical" android:padding="20dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="52dp" android:gravity="center_vertical" android:orientation="horizontal">
+        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="@drawable/bg_toggle_pill" android:gravity="center_vertical" android:paddingStart="16dp" android:paddingEnd="16dp">
+            <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_search" />
+            <EditText android:id="@+id/editSearch" android:layout_width="match_parent" android:layout_height="match_parent" android:layout_marginStart="12dp" android:background="@null" android:hint="@string/search_apps" android:imeOptions="actionDone" android:inputType="text" android:maxLines="1" android:textColor="@color/text_primary" android:textColorHint="#A7B5C9" android:textSize="16sp" />
         </LinearLayout>
-
-        <ImageButton
-            android:id="@+id/btnCloseDrawer"
-            android:layout_width="52dp"
-            android:layout_height="52dp"
-            android:layout_marginStart="12dp"
-            android:background="@drawable/bg_toggle_pill"
-            android:contentDescription="Close"
-            android:src="@android:drawable/ic_menu_close_clear_cancel"
-            app:tint="@color/text_primary" />
+        <TextView android:id="@+id/tabVisible" android:layout_width="wrap_content" android:layout_height="48dp" android:layout_marginStart="6dp" android:paddingStart="12dp" android:paddingEnd="12dp" android:gravity="center" android:text="All apps" android:textSize="14sp" android:fontFamily="sans-serif-medium" android:focusable="true" android:clickable="true" android:maxLines="1" />
+        <TextView android:id="@+id/tabHidden" android:layout_width="wrap_content" android:layout_height="48dp" android:layout_marginStart="6dp" android:paddingStart="12dp" android:paddingEnd="12dp" android:gravity="center" android:text="Hidden apps" android:textSize="14sp" android:fontFamily="sans-serif-medium" android:focusable="true" android:clickable="true" android:maxLines="1" />
+        <ImageButton android:id="@+id/btnCloseDrawer" android:layout_width="52dp" android:layout_height="52dp" android:layout_marginStart="12dp" android:background="@drawable/bg_toggle_pill" android:contentDescription="Close" android:src="@android:drawable/ic_menu_close_clear_cancel" app:tint="@color/text_primary" />
     </LinearLayout>
-
-    <!-- Apps Grid -->
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/recyclerApps"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_marginTop="16dp"
-        android:layout_weight="1"
-        android:clipToPadding="false"
-        android:paddingBottom="16dp"
-        tools:listitem="@layout/item_app_grid" />
-
+    <TextView android:id="@+id/drawerHint" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:layout_marginStart="6dp" android:textSize="14sp" android:textColor="#B3C3DC" android:text="Loading apps…" />
+    <androidx.recyclerview.widget.RecyclerView android:id="@+id/recyclerApps" android:layout_width="match_parent" android:layout_height="0dp" android:layout_marginTop="16dp" android:layout_weight="1" android:clipToPadding="false" android:paddingBottom="16dp" tools:listitem="@layout/item_app_grid" />
 </LinearLayout>

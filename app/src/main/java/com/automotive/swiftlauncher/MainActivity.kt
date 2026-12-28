@@ -59,7 +59,22 @@ class MainActivity : AppCompatActivity() {
     private var reopenTileCustomizerAfterPick: Boolean = false
     private var lastNonZeroVolume: Int = 8
     private var lastKnownSpeedKmh: Int = -1
-    private var pendingDialogDismiss: (() -> Unit)? = null
+    private var bootPicked: ((String, String) -> Unit)? = null
+    private var photoPicked: ((Uri) -> Unit)? = null
+    private val store by lazy { getSharedPreferences("swift_launcher_prefs", MODE_PRIVATE) }
+    private val carNames = mapOf(
+        PreferenceHelper.PRESET_HATCHBACK to "Maruti Suzuki Swift",
+        "wagonr" to "Maruti Suzuki WagonR",
+        "dzire" to "Maruti Suzuki Dzire",
+        "bolero" to "Mahindra Bolero"
+    )
+
+    private fun showGestureHint() {
+        if (!store.getBoolean("gestureHelpSeen", false)) {
+            Toast.makeText(this, "Tap the car to customize. Hold an app tile to change it.", Toast.LENGTH_LONG).show()
+            store.edit().putBoolean("gestureHelpSeen", true).apply()
+        }
+    }
 
     // Activity Result Launcher for re-binding tiles or picking boot auto-launch app
     private val appPickerLauncher = registerForActivityResult(
@@ -91,9 +106,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 } else if (targetRebindKey == PreferenceHelper.KEY_BOOT_LAUNCH_PKG) {
                     targetRebindKey = null
-                    prefs.bootLaunchPackage = selectedPkg
-                    prefs.bootLaunchLabel = selectedLabel ?: selectedPkg
-                    Toast.makeText(this, "Boot auto-launch set to: $selectedLabel", Toast.LENGTH_SHORT).show()
+                    bootPicked?.invoke(selectedPkg, selectedLabel ?: selectedPkg)
                 }
             }
         }
@@ -104,7 +117,7 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         if (uri != null) {
-            saveCustomCarImage(uri)
+            photoPicked?.invoke(uri)
         }
     }
 
@@ -143,6 +156,13 @@ class MainActivity : AppCompatActivity() {
         prefs = PreferenceHelper(this)
         weatherService = WeatherService(this)
         brightnessHelper = BrightnessHelper(this)
+        brightnessHelper.onChanged = { binding.labelBrightness.text = it }
+        if (!prefs.autoNightDimming) {
+            val mode = store.getString("pref_brightness", null)
+            if (mode != null) brightnessHelper.restore(mode)
+            else binding.labelBrightness.text = brightnessHelper.systemLabel()
+        }
+        showGestureHint()
         audioManager = applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
         mediaSessionHelper = MediaSessionHelper(this) { state ->
@@ -311,6 +331,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyAccentColor() {
         val parsedColor = parseAccentColor()
+        binding.editBadge.setColorFilter(parsedColor)
+        binding.playingBars.setColorFilter(parsedColor)
         binding.textDayDate.setTextColor(parsedColor)
         binding.textSpeedUnit.setTextColor(parsedColor)
         binding.speedometerContainer.background = createTintedPillDrawable(
@@ -319,7 +341,12 @@ class MainActivity : AppCompatActivity() {
             strokeAlpha = 120,
             strokeDp = 1f
         )
-        binding.btnMediaPlayPause.setColorFilter(parsedColor)
+        binding.contours.setColorFilter(parsedColor)
+        binding.btnMediaPlayPause.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(parsedColor)
+        }
+        binding.btnMediaPlayPause.setColorFilter(Color.parseColor("#101622"))
         binding.chevronSettings.setColorFilter(parsedColor)
         binding.chevronAllApps.setColorFilter(parsedColor)
         updateWifiState()
@@ -354,12 +381,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyClockFormat(is24Hour: Boolean) {
+        binding.meridiem.visibility = if (is24Hour) View.GONE else View.VISIBLE
         if (is24Hour) {
             binding.textClock.format12Hour = "HH:mm"
             binding.textClock.format24Hour = "HH:mm"
         } else {
-            binding.textClock.format12Hour = "hh:mm a"
-            binding.textClock.format24Hour = "hh:mm a"
+            binding.textClock.format12Hour = "hh:mm"
+            binding.textClock.format24Hour = "hh:mm"
         }
     }
 
@@ -394,8 +422,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         // 3. Display Scaling
-        binding.imageCar.scaleX = prefs.carScale
-        binding.imageCar.scaleY = prefs.carScale
+        // Reserve space for the largest preset, including tall roofs and aerials.
+        val factor = if (prefs.carPreset in carNames) prefs.carScale / 1.15f else prefs.carScale
+        binding.imageCar.scaleX = factor
+        binding.imageCar.scaleY = factor
 
         // 4. Car Visual (Custom Image vs Built-in Presets)
         if (prefs.carPreset == PreferenceHelper.PRESET_CUSTOM && prefs.customCarPath.isNotBlank()) {
@@ -410,6 +440,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         val resId = when (prefs.carPreset) {
+            "wagonr" -> R.drawable.car_wagonr
+            "dzire" -> R.drawable.car_dzire
+            "bolero" -> R.drawable.car_bolero
             PreferenceHelper.PRESET_SEDAN -> R.drawable.car_preset_sedan
             PreferenceHelper.PRESET_SUV -> R.drawable.car_preset_suv
             PreferenceHelper.PRESET_SPORTS -> R.drawable.car_preset_sports
@@ -437,23 +470,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun saveCustomCarImage(uri: Uri) {
-        try {
-            contentResolver.openInputStream(uri)?.use { inputStream ->
-                val customFile = File(filesDir, "custom_car_display.png")
-                FileOutputStream(customFile).use { outputStream ->
-                    inputStream.copyTo(outputStream)
-                }
-                prefs.carPreset = PreferenceHelper.PRESET_CUSTOM
-                prefs.customCarPath = customFile.absolutePath
-                applyVehicleCustomizations()
-                Toast.makeText(this, "Custom vehicle photo applied!", Toast.LENGTH_SHORT).show()
-            }
-        } catch (e: Exception) {
-            Toast.makeText(this, "Could not load image: ${e.message}", Toast.LENGTH_SHORT).show()
-        }
-    }
-
     private fun showVehicleSettingsDialog() {
         val dialogView = layoutInflater.inflate(R.layout.dialog_launcher_settings, null)
         val editVehicleName = dialogView.findViewById<EditText>(R.id.editVehicleName)
@@ -471,6 +487,9 @@ class MainActivity : AppCompatActivity() {
         val btnEnableMediaAccess = dialogView.findViewById<Button>(R.id.btnEnableMediaAccess)
         val textBootLaunchApp = dialogView.findViewById<TextView>(R.id.textBootLaunchApp)
 
+        var draftBoot = prefs.bootLaunchPackage
+        var draftLabel = prefs.bootLaunchLabel
+        var draftPhoto = prefs.customCarPath
         var selectedPreset = prefs.carPreset
         var selectedScale = prefs.carScale
         var selectedUiScale = prefs.uiScale.coerceIn(0.70f, 1.30f)
@@ -528,6 +547,9 @@ class MainActivity : AppCompatActivity() {
         val btnSaveSettings = dialogView.findViewById<Button>(R.id.btnSaveSettings)
 
         val presetButtons = mapOf(
+            "wagonr" to dialogView.findViewById<Button>(R.id.btnPresetWagonR),
+            "dzire" to dialogView.findViewById<Button>(R.id.btnPresetDzire),
+            "bolero" to dialogView.findViewById<Button>(R.id.btnPresetBolero),
             PreferenceHelper.PRESET_HATCHBACK to dialogView.findViewById<Button>(R.id.btnPresetHatchback),
             PreferenceHelper.PRESET_SEDAN to dialogView.findViewById<Button>(R.id.btnPresetSedan),
             PreferenceHelper.PRESET_SUV to dialogView.findViewById<Button>(R.id.btnPresetSuv),
@@ -540,7 +562,7 @@ class MainActivity : AppCompatActivity() {
             1.15f to dialogView.findViewById<Button>(R.id.btnSizeLarge)
         )
         val accentButtons = mapOf(
-            R.id.btnAccentBlue to "#4D7DF0",
+            R.id.btnAccentBlue to "#76B4FF",
             R.id.btnAccentCyan to "#00E5FF",
             R.id.btnAccentEmerald to "#10B981",
             R.id.btnAccentRed to "#EF4444",
@@ -565,6 +587,7 @@ class MainActivity : AppCompatActivity() {
             seekUiScale.thumbTintList = accentStateList
             btnResetUiScale.setTextColor(accentColor)
             btnSaveSettings.backgroundTintList = accentStateList
+            btnSaveSettings.setTextColor(Color.parseColor("#101622"))
             (btnPickCustomImage as? MaterialButton)?.apply {
                 setTextColor(accentColor)
                 strokeColor = accentStateList
@@ -609,11 +632,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         fun updateVisualStatusUI() {
-            if (selectedPreset == PreferenceHelper.PRESET_CUSTOM && prefs.customCarPath.isNotBlank()) {
+            if (selectedPreset == PreferenceHelper.PRESET_CUSTOM && draftPhoto.isNotBlank()) {
                 textCarVisualStatus.text = "Active visual: Custom Gallery Photo"
                 btnClearCustomImage.visibility = View.VISIBLE
             } else {
-                val label = when (selectedPreset) {
+                val label = carNames[selectedPreset] ?: when (selectedPreset) {
                     PreferenceHelper.PRESET_SEDAN -> "Sedan (Sport Silhouette)"
                     PreferenceHelper.PRESET_SUV -> "SUV (Crossover Silhouette)"
                     PreferenceHelper.PRESET_SPORTS -> "Sports GT (Supercar Silhouette)"
@@ -629,19 +652,24 @@ class MainActivity : AppCompatActivity() {
 
         presetButtons.forEach { (presetKey, btn) ->
             btn.setOnClickListener {
+                val typed = editVehicleName.text.toString().trim()
+                val autoName = typed.isBlank() || carNames.values.any { it.equals(typed, true) } ||
+                    typed.equals("Hatchback", true) || typed.equals("Swift", true) ||
+                    typed.equals("Suzuki Swift", true)
+                if (autoName) carNames[presetKey]?.let { editVehicleName.setText(it) }
                 selectedPreset = presetKey
                 updateVisualStatusUI()
             }
         }
 
         btnPickCustomImage.setOnClickListener {
-            pendingDialogDismiss?.invoke()
+            // Keep the draft alive while the photo picker is foregrounded.
             imagePickerLauncher.launch("image/*")
         }
 
         btnClearCustomImage.setOnClickListener {
             selectedPreset = PreferenceHelper.PRESET_HATCHBACK
-            prefs.customCarPath = ""
+            draftPhoto = ""
             updateVisualStatusUI()
         }
 
@@ -667,15 +695,75 @@ class MainActivity : AppCompatActivity() {
             .setView(dialogView)
             .create()
 
-        pendingDialogDismiss = { dialog.dismiss() }
+        val tabs = listOf(R.id.tab0, R.id.tab1, R.id.tab2, R.id.tab3)
+        val pages = listOf(R.id.page0, R.id.page1, R.id.page2, R.id.page3)
+        fun selectTab(index: Int) {
+            dialogView.findFocus()?.clearFocus()
+            tabs.forEachIndexed { i, id ->
+                val tab = dialogView.findViewById<TextView>(id)
+                tab.background = if (i == index) createTintedPillDrawable(parseAccentColor(selectedAccent)) else null
+                tab.setTextColor(if (i == index) Color.WHITE else Color.parseColor("#BCC8DC"))
+                tab.isSelected = i == index
+                dialogView.findViewById<View>(pages[i]).visibility = if (i == index) View.VISIBLE else View.GONE
+            }
+            dialogView.findViewById<View>(R.id.sectionScroll).scrollTo(0, 0)
+        }
+        tabs.forEachIndexed { index,id -> dialogView.findViewById<View>(id).setOnClickListener { selectTab(index) } }
+        selectTab(0)
+        bootPicked = { pkg,label ->
+            draftBoot = pkg
+            draftLabel = label
+            textBootLaunchApp.text = "Auto-Launch on Cold Boot: $label"
+        }
+        var tempPhoto: File? = null
+        var closed = false
+        photoPicked = { uri ->
+            btnSaveSettings.isEnabled = false
+            btnPickCustomImage.isEnabled = false
+            lifecycleScope.launch {
+                var staged: File? = null
+                try {
+                    val file = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        val tmp = File.createTempFile("picked-", ".img", cacheDir)
+                        staged = tmp
+                        requireNotNull(contentResolver.openInputStream(uri)).use { input ->
+                            tmp.outputStream().use { out -> input.copyTo(out) }
+                        }
+                        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeFile(tmp.path, opts)
+                        require(opts.outWidth > 0 && opts.outHeight > 0)
+                        tmp
+                    }
+                    if (!closed) {
+                        tempPhoto?.delete()
+                        tempPhoto = file
+                        staged = null
+                        draftPhoto = file.path
+                        selectedPreset = PreferenceHelper.PRESET_CUSTOM
+                        updateVisualStatusUI()
+                    }
+                } catch (e: Exception) {
+                    if (!closed) Toast.makeText(this@MainActivity, "Cannot read that photo", Toast.LENGTH_SHORT).show()
+                } finally {
+                    staged?.delete()
+                    btnSaveSettings.isEnabled = true
+                    btnPickCustomImage.isEnabled = true
+                }
+            }
+        }
+        dialog.setOnDismissListener {
+            closed = true
+            tempPhoto?.delete()
+            bootPicked = null
+            photoPicked = null
+        }
 
         dialogView.findViewById<Button>(R.id.btnPickBootApp).setOnClickListener {
-            dialog.dismiss()
             openAppPicker(PreferenceHelper.KEY_BOOT_LAUNCH_PKG)
         }
         dialogView.findViewById<Button>(R.id.btnClearBootApp).setOnClickListener {
-            prefs.bootLaunchPackage = ""
-            prefs.bootLaunchLabel = "None (Stay on DashFlow)"
+            draftBoot = ""
+            draftLabel = "None (Stay on DashFlow)"
             textBootLaunchApp.text = "Auto-Launch on Cold Boot: None (Stay on DashFlow)"
         }
 
@@ -689,6 +777,20 @@ class MainActivity : AppCompatActivity() {
             val newCity = editCity.text.toString().trim()
 
             val uiScaleChanged = abs(prefs.uiScale - selectedUiScale) >= 0.01f
+            val pendingPhoto = tempPhoto
+            if (pendingPhoto != null && draftPhoto == pendingPhoto.path && selectedPreset == PreferenceHelper.PRESET_CUSTOM) {
+                val dest = File(filesDir, "custom_car_display.png")
+                if (!pendingPhoto.renameTo(dest)) {
+                    Toast.makeText(this, "Unable to save photo", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                draftPhoto = dest.path
+            } else if (pendingPhoto != null && draftPhoto == pendingPhoto.path) {
+                draftPhoto = prefs.customCarPath
+            }
+            prefs.customCarPath = draftPhoto
+            prefs.bootLaunchPackage = draftBoot
+            prefs.bootLaunchLabel = draftLabel
             prefs.vehicleName = if (newName.isNotBlank()) newName else PreferenceHelper.DEFAULT_VEHICLE_NAME
             prefs.licensePlate = newPlate
             prefs.carPreset = selectedPreset
@@ -697,6 +799,9 @@ class MainActivity : AppCompatActivity() {
             prefs.accentColor = selectedAccent
             prefs.showSpeedometer = checkShowSpeedometer.isChecked
             prefs.speedUnitMph = checkSpeedMph.isChecked
+            if (prefs.autoNightDimming && !checkAutoDimming.isChecked) {
+                brightnessHelper.restore(store.getString("pref_brightness", null) ?: "AUTO")
+            }
             prefs.autoNightDimming = checkAutoDimming.isChecked
             prefs.floatingMuteEnabled = checkFloatingMute.isChecked
 
@@ -736,9 +841,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         dialog.show()
-        val maxDialogWidth = (resources.displayMetrics.density * 680).toInt()
+        val maxDialogWidth = (resources.displayMetrics.density * 780).toInt()
         val targetWidth = minOf((resources.displayMetrics.widthPixels * 0.84f).toInt(), maxDialogWidth)
         val maxHeight = (resources.displayMetrics.heightPixels * 0.90f).toInt()
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         dialog.window?.setLayout(targetWidth, maxHeight)
     }
 
@@ -867,6 +973,7 @@ class MainActivity : AppCompatActivity() {
 
         sectionHeaders.forEach { it.setTextColor(accentColor) }
         btnSaveTile.backgroundTintList = accentStateList
+        btnSaveTile.setTextColor(Color.parseColor("#101622"))
         (btnChangeTileApp as? MaterialButton)?.apply {
             setTextColor(accentColor)
             strokeColor = accentStateList
@@ -924,6 +1031,7 @@ class MainActivity : AppCompatActivity() {
         val maxDialogWidth = (resources.displayMetrics.density * 560).toInt()
         val targetWidth = minOf((resources.displayMetrics.widthPixels * 0.80f).toInt(), maxDialogWidth)
         val maxHeight = (resources.displayMetrics.heightPixels * 0.90f).toInt()
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         dialog.window?.setLayout(targetWidth, maxHeight)
     }
 
@@ -944,7 +1052,8 @@ class MainActivity : AppCompatActivity() {
 
         // Screen Brightness Cycle
         binding.btnBrightness.setOnClickListener {
-            brightnessHelper.cycleBrightness()
+            val mode = brightnessHelper.cycleBrightness()
+            store.edit().putString("pref_brightness", mode.name).apply()
         }
         binding.btnBrightness.setOnLongClickListener {
             brightnessHelper.requestWriteSettingsPermissionIfNeeded()
@@ -1033,11 +1142,11 @@ class MainActivity : AppCompatActivity() {
             val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
             if (current == 0) {
                 binding.iconVolume.setImageResource(R.drawable.ic_volume_mute)
-                binding.labelVolume.text = "Mute"
+                binding.labelVolume.text = "Muted"
                 binding.iconVolume.setColorFilter(ContextCompat.getColor(this, R.color.text_secondary))
             } else {
                 binding.iconVolume.setImageResource(R.drawable.ic_volume_up)
-                binding.labelVolume.text = "Vol"
+                binding.labelVolume.text = "Volume"
                 binding.iconVolume.setColorFilter(ContextCompat.getColor(this, R.color.text_primary))
             }
         } catch (_: Exception) {}

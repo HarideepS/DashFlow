@@ -14,15 +14,29 @@ import kotlin.math.roundToInt
 
 class SpeedometerHelper(
     private val context: Context,
-    private val onSpeedUpdate: (speedValue: Int, location: Location) -> Unit
+    private val onSpeedUpdate: (speedValue: Int, location: Location?) -> Unit
 ) {
     private val locationManager =
         context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
     private var isListening = false
 
+    private val handler = android.os.Handler(Looper.getMainLooper())
+    private val expired = Runnable { onSpeedUpdate(-1, null) }
+    private fun invalidate() {
+        handler.removeCallbacks(expired)
+        expired.run()
+    }
+
     private val locationListener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
-            val kmh = if (location.hasSpeed()) location.speed * 3.6f else 0f
+            val age = ((android.os.SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos) / 1000000L).coerceAtLeast(0L)
+            if (!location.hasSpeed() || !location.speed.isFinite() || age >= 5000L) {
+                invalidate()
+                return
+            }
+            handler.removeCallbacks(expired)
+            handler.postDelayed(expired, 5000L - age)
+            val kmh = location.speed * 3.6f
             // Filter minor stationary GPS drift under 2 km/h
             val cleanKmh = if (kmh < 2.0f) 0 else kmh.roundToInt()
             onSpeedUpdate(cleanKmh, location)
@@ -31,7 +45,7 @@ class SpeedometerHelper(
         @Deprecated("Deprecated in Java")
         override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
         override fun onProviderEnabled(provider: String) {}
-        override fun onProviderDisabled(provider: String) {}
+        override fun onProviderDisabled(provider: String) = invalidate()
     }
 
     fun hasLocationPermission(): Boolean {
@@ -45,7 +59,7 @@ class SpeedometerHelper(
     fun start() {
         if (isListening || !hasLocationPermission() || locationManager == null) return
         try {
-            if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+            if (locationManager.allProviders.contains(LocationManager.GPS_PROVIDER)) {
                 locationManager.requestLocationUpdates(
                     LocationManager.GPS_PROVIDER,
                     1000L,
@@ -70,6 +84,7 @@ class SpeedometerHelper(
     }
 
     fun stop() {
+        invalidate()
         if (!isListening) return
         try {
             locationManager?.removeUpdates(locationListener)

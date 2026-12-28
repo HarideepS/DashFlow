@@ -1,0 +1,138 @@
+package com.automotive.swiftlauncher;
+import android.app.*;
+import android.view.*;
+import android.widget.*;
+import android.location.*;
+import android.os.*;
+import org.junit.*;
+import org.junit.runner.RunWith;
+import org.robolectric.*;
+import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowDialog;
+import org.robolectric.util.ReflectionHelpers;
+import static org.junit.Assert.*;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk=27, qualifiers="w1365dp-h800dp-land-ldpi")
+public class ContourTest {
+    private PreferenceHelper prefs;
+    private MainActivity a;
+    @Before public void setup(){
+        Application app=RuntimeEnvironment.getApplication();
+        prefs=new PreferenceHelper(app);
+        prefs.setFloatingMuteEnabled(false);
+        prefs.setFloatingMutePrompted(true);
+        prefs.setShowSpeedometer(true);
+        prefs.setSpeedUnitMph(false);
+        prefs.setBootLaunchPackage("example.maps");
+        prefs.setBootLaunchLabel("Maps");
+        prefs.setCustomCarPath("/test.png");
+        prefs.setCarPreset("custom");
+        Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION);
+        a=Robolectric.buildActivity(MainActivity.class).setup().get();
+    }
+    private String label(int id){return ((TextView)a.findViewById(id)).getText().toString();}
+    @Test public void speedExpires(){
+        SpeedometerHelper helper=ReflectionHelpers.getField(a,"speedometerHelper");
+        LocationListener listener=ReflectionHelpers.getField(helper,"locationListener");
+        Location loc=new Location("gps");loc.setSpeed(20f);loc.setElapsedRealtimeNanos(SystemClock.elapsedRealtimeNanos());
+        listener.onLocationChanged(loc);
+        assertEquals("72",label(R.id.textSpeedValue));
+        listener.onProviderDisabled("gps");
+        assertEquals("--",label(R.id.textSpeedValue));
+        listener.onLocationChanged(new Location("gps"));
+        assertEquals("--",label(R.id.textSpeedValue));
+        listener.onLocationChanged(loc);
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(5100,java.util.concurrent.TimeUnit.MILLISECONDS);
+        assertEquals("--",label(R.id.textSpeedValue));
+    }
+    @Test public void cancelDiscardsAllChanges(){
+        a.findViewById(R.id.imageCar).performClick();
+        Dialog d=ShadowDialog.getLatestDialog();
+        d.findViewById(R.id.btnClearCustomImage).performClick();
+        d.findViewById(R.id.tab3).performClick();
+        assertEquals(View.GONE,d.findViewById(R.id.page0).getVisibility());
+        assertEquals(View.VISIBLE,d.findViewById(R.id.page3).getVisibility());
+        d.findViewById(R.id.btnClearBootApp).performClick();
+        d.findViewById(R.id.btnCancelSettings).performClick();
+        assertEquals("example.maps",prefs.getBootLaunchPackage());
+        assertEquals("/test.png",prefs.getCustomCarPath());
+    }
+    @Test public void labels(){
+        for(String val:new String[]{"50%","15%","Auto","100%"}){
+            a.findViewById(R.id.btnBrightness).performClick();
+            assertEquals(val,label(R.id.labelBrightness));
+        }
+        android.media.AudioManager audio=a.getSystemService(android.media.AudioManager.class);
+        audio.setStreamVolume(3,5,0);
+        a.findViewById(R.id.btnVolume).performClick();
+        assertEquals("Muted",label(R.id.labelVolume));
+        a.findViewById(R.id.btnVolume).performClick();
+        assertEquals("Volume",label(R.id.labelVolume));
+        assertEquals(5,audio.getStreamVolume(3));
+    }
+    @Test public void hiddenAppsPersistAndRespectSearch(){
+        DrawerVisibility drawer = new DrawerVisibility(a);
+        AppInfo maps = new AppInfo("Maps","com.testing.maps","Home",null);
+        AppInfo music = new AppInfo("Player","com.testing.music","Home",null);
+        java.util.List<AppInfo> apps = java.util.Arrays.asList(maps,music);
+        drawer.setHidden(music.getPackageName(),true);
+        drawer = new DrawerVisibility(a);
+        assertEquals(java.util.Collections.singletonList(maps),drawer.filter(apps,false,""));
+        assertTrue(drawer.filter(apps,false,"player").isEmpty());
+        assertEquals(java.util.Collections.singletonList(music),drawer.filter(apps,true," MUSIC "));
+        drawer.setHidden(music.getPackageName(),false);
+        assertTrue(drawer.filter(apps,true,"").isEmpty());
+        assertEquals(apps,drawer.filter(apps,false,""));
+    }
+
+    @Test public void drawerGestures(){
+        AppDrawerActivity d=Robolectric.buildActivity(AppDrawerActivity.class).setup().get();
+        androidx.recyclerview.widget.RecyclerView list=d.findViewById(R.id.recyclerApps);
+        AppAdapter adapter=(AppAdapter)list.getAdapter();
+        AppInfo app=new AppInfo("Radio","test.radio","Activity",null);
+        ReflectionHelpers.setField(d,"installed",java.util.Collections.singletonList(app));
+        ReflectionHelpers.setField(d,"loaded",true);
+        ((EditText)d.findViewById(R.id.editSearch)).setText("Rad");
+        assertEquals(1,adapter.getItemCount());
+        AppAdapter.AppViewHolder h=adapter.onCreateViewHolder(list,0);
+        adapter.onBindViewHolder(h,0);
+        assertTrue(h.itemView.performLongClick());
+        assertEquals(0,adapter.getItemCount());
+        d.findViewById(R.id.tabHidden).performClick();
+        assertEquals(1,adapter.getItemCount());
+        adapter.onBindViewHolder(h,0);
+        assertTrue(h.itemView.performLongClick());
+        assertEquals(0,adapter.getItemCount());
+        d.findViewById(R.id.tabVisible).performClick();
+        assertEquals(1,adapter.getItemCount());
+    }
+
+    @Test public void vehiclePresetsAndMedia() throws Exception {
+        int[] buttons={R.id.btnPresetWagonR,R.id.btnPresetDzire,R.id.btnPresetBolero,R.id.btnPresetHatchback};
+        String[] names={"wagonr","dzire","bolero","hatchback"};
+        java.lang.reflect.Method render=MainActivity.class.getDeclaredMethod("renderMediaState",MediaUiState.class);
+        render.setAccessible(true);
+        int dock=-1;
+        View root=a.getWindow().getDecorView();
+        for(int i=0;i<buttons.length;i++){
+            a.findViewById(R.id.imageCar).performClick();
+            Dialog dialog=ShadowDialog.getLatestDialog();
+            dialog.findViewById(buttons[i]).performClick();
+            dialog.findViewById(R.id.btnSaveSettings).performClick();
+            assertEquals(names[i],prefs.getCarPreset());
+            for(boolean active:new boolean[]{true,false}){
+                render.invoke(a,new MediaUiState(active,"Radio","Test",active));
+                root.measure(View.MeasureSpec.makeMeasureSpec(1024,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(600,View.MeasureSpec.EXACTLY));
+                root.layout(0,0,1024,600);
+                ImageView car=a.findViewById(R.id.imageCar);
+                assertNotNull(car.getDrawable());
+                assertTrue(car.getHeight()>0 && car.getWidth()>0 && car.getScaleX()<=1f);
+                int y=a.findViewById(R.id.togglesContainer).getTop();
+                if(dock<0)dock=y;
+                assertEquals(dock,y);
+                System.out.println(names[i]+" media="+active+" frame "+car.getWidth()+" x "+car.getHeight()+" dock "+y);
+            }
+        }
+    }
+}

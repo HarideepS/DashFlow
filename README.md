@@ -1,5 +1,26 @@
 # DashFlow — Lightweight OEM Car Launcher (Android 8.0+ & 1GB–2GB RAM Optimized)
 
+## Contour 1.0.8 · Test build
+
+This branch contains an Android 8.0+ preview of DashFlow. The **Latest APK** link in the original project guide below points to the stable release. To try Contour, build this branch with `./gradlew :app:assembleDebug` or download **DashFlow-APK** from the successful [Android build](https://github.com/HarideepS/DashFlow/actions/workflows/android-build.yml) for this change. GitHub requires sign-in for workflow artifacts. Extract the ZIP and install one APK, as both files contain the same build.
+
+Contour installs as `com.automotive.swiftlauncher.contour` alongside the original launcher. It uses its own storage and permissions. CI builds use debug signing and may have a different signature from a previous test APK. You can explore it from the app drawer without making it the default Home app.
+
+![Contour dashboard preview with a WagonR, sample speed, and active media controls](assets/contour-wagonr.png)
+
+- **All Apps** — Hold an icon to hide it. Under **Hidden apps**, tap to launch or hold to restore. Search stays within the selected tab. Hiding only filters the drawer. It leaves pinned shortcuts and boot assignments intact.
+- **Vehicle** — Tap the car or pencil to choose Swift, WagonR, Dzire, Bolero, a silhouette or your own photo. The three new WebP illustrations were AI-generated. Custom names are preserved.
+- **Settings** — Hold Settings to open Vehicle, Appearance, Driving or System. The launcher uses one dashboard configuration. Cancel discards pending changes, including the photo and boot app.
+- **Controls** — Unavailable or stale GPS speed displays as `--`. Brightness and mute labels reflect the current state. The dock stays in place as the media bar opens or closes.
+
+[See the Hidden apps preview](assets/contour-hidden-apps.png) · [Report an issue](https://github.com/HarideepS/DashFlow/issues)
+
+**Testing on a head unit?** While parked, try a cold start, a media session and your usual shortcuts. Please share your unit model, Android version, RAM, resolution and what got in your way. Hide personal details such as registration numbers and locations before sharing screenshots. Local tests use Robolectric on API 27. Run them with `./gradlew :app:testDebugUnitTest --no-configuration-cache`.
+
+---
+
+## Original DashFlow release guide
+
 <div align="center">
 
 [![Download Latest APK](https://img.shields.io/badge/Download-Latest%20APK-00C853?style=for-the-badge&logo=android&logoColor=white)](https://github.com/HarideepS/DashFlow/releases/latest/download/DashFlow-latest.apk)

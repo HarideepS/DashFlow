@@ -60,7 +60,7 @@ class PreferenceHelper(context: Context) {
         const val DEFAULT_LON = 78.4867f
         const val DEFAULT_VEHICLE_NAME = "Hatchback"
         const val DEFAULT_LICENSE_PLATE = ""
-        const val DEFAULT_ACCENT_COLOR = "#4D7DF0"
+        const val DEFAULT_ACCENT_COLOR = "#76B4FF"
         const val PRESET_HATCHBACK = "hatchback"
         const val PRESET_SEDAN = "sedan"
         const val PRESET_SUV = "suv"
