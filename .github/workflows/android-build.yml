@@ -35,6 +35,8 @@ jobs:
         run: |
           mkdir -p dist
           VERSION_NAME="${GITHUB_REF_NAME:-dev}"
+          # Pull request refs contain a slash, e.g. 42/merge.
+          VERSION_NAME="${VERSION_NAME//\//-}"
           cp app/build/outputs/apk/debug/app-debug.apk "dist/DashFlow-${VERSION_NAME}.apk"
           cp app/build/outputs/apk/debug/app-debug.apk "dist/DashFlow-latest.apk"
 

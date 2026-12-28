@@ -6,31 +6,17 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
-import java.util.Locale
+
 
 class AppAdapter(
-    private var apps: List<AppInfo>,
+    private val onHold: ((AppInfo) -> Unit)?,
     private val onItemClick: (AppInfo) -> Unit
 ) : RecyclerView.Adapter<AppAdapter.AppViewHolder>() {
 
-    private var filteredApps: List<AppInfo> = apps
+    private var filteredApps = emptyList<AppInfo>()
 
     fun updateData(newApps: List<AppInfo>) {
-        this.apps = newApps
-        this.filteredApps = newApps
-        notifyDataSetChanged()
-    }
-
-    fun filter(query: String) {
-        val trimmed = query.trim().lowercase(Locale.getDefault())
-        filteredApps = if (trimmed.isEmpty()) {
-            apps
-        } else {
-            apps.filter {
-                it.label.lowercase(Locale.getDefault()).contains(trimmed) ||
-                it.packageName.lowercase(Locale.getDefault()).contains(trimmed)
-            }
-        }
+        filteredApps = newApps
         notifyDataSetChanged()
     }
 
@@ -56,6 +42,9 @@ class AppAdapter(
                 imgIcon.setImageDrawable(app.icon)
             } else {
                 imgIcon.setImageResource(R.drawable.ic_launcher_car)
+            }
+            if (onHold != null) {
+                itemView.setOnLongClickListener { onHold.invoke(app); true }
             }
             itemView.setOnClickListener {
                 onItemClick(app)
