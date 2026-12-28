@@ -1,12 +1,16 @@
-# DashFlow — Lightweight OEM Car Launcher (Android 8.0+ & 1GB–2GB RAM Optimized)
+# DashFlow Contour
 
-## Contour 1.0.8 · Test build
+An open-source launcher for Android 8.0+ head units. Customize the vehicle, keep three shortcuts within reach and hide apps you rarely use. Designed with 1–2 GB devices in mind.
 
-This branch contains an Android 8.0+ preview of DashFlow. The **Latest APK** link in the original project guide below points to the stable release. To try Contour, build this branch with `./gradlew :app:assembleDebug` or download **DashFlow-APK** from the successful [Android build](https://github.com/HarideepS/DashFlow/actions/workflows/android-build.yml) for this change. GitHub requires sign-in for workflow artifacts. Extract the ZIP and install one APK, as both files contain the same build.
+[![Download Latest APK](https://img.shields.io/badge/Download_Latest_APK-00C853?style=for-the-badge&logo=android&logoColor=white)](https://github.com/HarideepS/DashFlow/releases/latest/download/DashFlow-latest.apk)
 
-Contour installs as `com.automotive.swiftlauncher.contour` alongside the original launcher. It uses its own storage and permissions. CI builds use debug signing and may have a different signature from a previous test APK. You can explore it from the app drawer without making it the default Home app.
+[License](LICENSE) · [Release notes](https://github.com/HarideepS/DashFlow/releases/latest) · [Report an issue](https://github.com/HarideepS/DashFlow/issues)
 
-![Contour dashboard preview with a WagonR, sample speed, and active media controls](assets/contour-wagonr.png)
+Download the APK directly. No GitHub account or ZIP extraction is required. Open DashFlow Contour from your app drawer before choosing it as your default Home app.
+
+**Upgrading from v1.0.7 or earlier?** Contour uses the package `com.automotive.swiftlauncher.contour` and installs alongside the original DashFlow app. Its preferences are separate. Android Auto and Apple CarPlay shortcuts require compatible apps already installed on the unit.
+
+![Contour dashboard with a WagonR and active media controls](assets/contour-wagonr.png)
 
 - **All Apps** — Hold an icon to hide it. Under **Hidden apps**, tap to launch or hold to restore. Search stays within the selected tab. Hiding only filters the drawer. It leaves pinned shortcuts and boot assignments intact.
 - **Vehicle** — Tap the car or pencil to choose Swift, WagonR, Dzire, Bolero, a silhouette or your own photo. The three new WebP illustrations were AI-generated. Custom names are preserved.
@@ -19,34 +23,9 @@ Contour installs as `com.automotive.swiftlauncher.contour` alongside the origina
 
 ---
 
-## Original DashFlow release guide
+## Install DashFlow
 
-<div align="center">
-
-[![Download Latest APK](https://img.shields.io/badge/Download-Latest%20APK-00C853?style=for-the-badge&logo=android&logoColor=white)](https://github.com/HarideepS/DashFlow/releases/latest/download/DashFlow-latest.apk)
-[![Releases](https://img.shields.io/github/v/release/HarideepS/DashFlow?style=for-the-badge&label=Release&color=4D7DF0)](https://github.com/HarideepS/DashFlow/releases/latest)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=for-the-badge)](LICENSE)
-[![Android CI](https://github.com/HarideepS/DashFlow/actions/workflows/android-build.yml/badge.svg)](https://github.com/HarideepS/DashFlow/actions/workflows/android-build.yml)
-
-<br/><br/>
-
-<img src="assets/dashboard-preview.jpg" alt="DashFlow Cockpit Dashboard Preview" width="100%" />
-
-<br/><br/>
-
-**DashFlow** is a lightweight, zero-bloat, OEM-styled Android Car Launcher built specifically for low-resource aftermarket Android head units (1GB–2GB RAM running Android 8.0+) as well as your tablet/phone repurposed as a car display — **just download the APK, install, and customize for your car!**
-
-</div>
-
----
-
-## 📥 Download & Run (No Android Studio Needed)
-
-### Step 1: Download the APK
-* 👉 **[Click here to download `DashFlow-latest.apk`](https://github.com/HarideepS/DashFlow/releases/latest/download/DashFlow-latest.apk)**
-* *(Or browse all versions & release notes on the **[GitHub Releases](https://github.com/HarideepS/DashFlow/releases)** page.)*
-
-### Step 2: Install on Your Head Unit or Tablet/Phone
+### Install on your head unit, tablet or phone
 If you downloaded directly in the browser on your head unit/tablet/phone, just tap the `.apk` notification and select **Install**. Otherwise, transfer it from your phone or PC using any method below:
 
 * **Option A — Wireless via LocalSend (Recommended):**
@@ -61,10 +40,10 @@ If you downloaded directly in the browser on your head unit/tablet/phone, just t
   adb install -r DashFlow-latest.apk
   ```
 
-### Step 3: Set as Default Home Screen
+### Set as default home screen
 1. On your head unit or tablet/phone, open **Settings**.
 2. Go to **Apps & notifications** -> **Default apps** -> **Home app**.
-3. Select **DashFlow**.
+3. Select **DashFlow Contour**.
 4. Press the Home button — your custom OEM cockpit is now live!
 
 > **Android 13+ Sideload Tip ("App was denied access / Restricted setting"):**  
@@ -81,7 +60,7 @@ Most aftermarket head-unit launchers trigger Android's **Low Memory Killer (LMK)
 * **Memory-Safe Custom Media**: User-uploaded car photos are downsampled via `inJustDecodeBounds` / `inSampleSize` before decoding, keeping footprint lean even on 1GB RAM hardware.
 * **Verify Memory Footprint Yourself**: Connect your head unit or tablet/phone via ADB and inspect resident PSS memory:
   ```bash
-  adb shell dumpsys meminfo com.automotive.swiftlauncher
+  adb shell dumpsys meminfo com.automotive.swiftlauncher.contour
   ```
 
 ---
@@ -91,7 +70,7 @@ Most aftermarket head-unit launchers trigger Android's **Low Memory Killer (LMK)
 ### 1. 🚘 Universal Vehicle Dashboard Customizer
 Tap the car image or the vehicle badge at any time (or long-press the **Settings** card) to launch the in-cockpit Customizer:
 * **Custom Vehicle Model & License Plate**: Personalize your ride's model name and optional registration plate badge directly on the dashboard.
-* **Built-in Silhouette Presets**: Switch instantly between **Hatchback**, **Sport Sedan**, **Urban SUV**, **Sports GT**, and **Cyber EV**.
+* **Built-in Vehicle Presets**: Switch instantly between **Swift**, **WagonR**, **Dzire**, **Bolero**, **Sport Sedan**, **Urban SUV**, **Sports GT**, and **Cyber EV**.
 * **Upload Any Custom Car Photo / PNG**: Pick any photo of your own car from device storage/gallery with automatic memory-safe downsampling.
 * **Accent Colors & Custom DPI Scaling**: Choose custom cockpit accent colors (`Blue`, `Cyan`, `Green`, `Red`, `Amber`), tune **Whole-Launcher DPI Scale (`70%–130%`)** in 5% increments so every screen/DPI looks crisp, and adjust independent car visual scaling (`85%` / `100%` / `115%`).
 
