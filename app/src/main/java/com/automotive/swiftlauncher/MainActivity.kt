@@ -14,9 +14,11 @@ import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.location.Location
 import android.media.AudioManager
 import android.net.Uri
 import android.net.wifi.WifiManager
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -53,6 +55,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var audioManager: AudioManager
     private lateinit var mediaSessionHelper: MediaSessionHelper
     private lateinit var speedometerHelper: SpeedometerHelper
+    private lateinit var obdManager: Elm327ObdManager
+
+    private var lastObdSnapshot = ObdSnapshot()
+    private var lastObdState = ObdConnectionState.IDLE
+    private var onBluetoothPermissionGranted: (() -> Unit)? = null
 
     private var targetRebindKey: String? = null
     private var targetTileSlot: Int? = null
@@ -121,6 +128,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // Activity Result Launcher for Bluetooth OBD-II permission (requested only when user configures Cockpit OBD)
+    private val bluetoothPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        if (grants.values.any { it }) {
+            onBluetoothPermissionGranted?.invoke()
+            onBluetoothPermissionGranted = null
+        } else {
+            Toast.makeText(this, "Bluetooth permission needed to connect ELM327 adapter", Toast.LENGTH_LONG).show()
+        }
+    }
+
     // Activity Result Launcher for GPS speedometer location permission
     private val locationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -168,9 +187,18 @@ class MainActivity : AppCompatActivity() {
         mediaSessionHelper = MediaSessionHelper(this) { state ->
             runOnUiThread { renderMediaState(state) }
         }
-        speedometerHelper = SpeedometerHelper(this) { kmh, _ ->
+        speedometerHelper = SpeedometerHelper(this) { kmh, loc ->
             lastKnownSpeedKmh = kmh
-            runOnUiThread { renderSpeedometer() }
+            runOnUiThread {
+                renderSpeedometer()
+                if (loc != null && loc.hasBearing()) {
+                    binding.virtualCockpitView.headingDegrees = loc.bearing
+                    binding.textCockpitHeading.text = "▲ ${bearingToCompass(loc.bearing)}"
+                }
+            }
+        }
+        obdManager = Elm327ObdManager(this) { state, statusText, snap ->
+            runOnUiThread { renderCockpitTelemetry(state, statusText, snap) }
         }
 
         val currentVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
@@ -181,6 +209,7 @@ class MainActivity : AppCompatActivity() {
         setupClockAndDate()
         setupTelemetryAndMedia()
         setupVehicleDisplay()
+        setupCockpitMode()
         setupCards()
         setupToggles()
         loadWeather()
@@ -217,6 +246,7 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
         mediaSessionHelper.stop()
         speedometerHelper.stop()
+        obdManager.stop()
         try {
             unregisterReceiver(systemStateReceiver)
         } catch (_: Exception) {}
@@ -349,6 +379,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnMediaPlayPause.setColorFilter(Color.parseColor("#101622"))
         binding.chevronSettings.setColorFilter(parsedColor)
         binding.chevronAllApps.setColorFilter(parsedColor)
+        binding.virtualCockpitView.accentColor = parsedColor
         updateWifiState()
     }
 
@@ -369,6 +400,7 @@ class MainActivity : AppCompatActivity() {
     private fun renderMediaState(state: MediaUiState) {
         if (!state.hasActiveSession) {
             binding.mediaControllerBar.visibility = View.GONE
+            binding.textCockpitMedia.text = ""
             return
         }
         binding.mediaControllerBar.visibility = View.VISIBLE
@@ -378,6 +410,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnMediaPlayPause.setImageResource(
             if (state.isPlaying) R.drawable.ic_media_pause else R.drawable.ic_media_play
         )
+        binding.textCockpitMedia.text = "🎵 ${state.title} — ${state.artist.ifEmpty { "Now Playing" }}"
     }
 
     private fun applyClockFormat(is24Hour: Boolean) {
@@ -385,9 +418,13 @@ class MainActivity : AppCompatActivity() {
         if (is24Hour) {
             binding.textClock.format12Hour = "HH:mm"
             binding.textClock.format24Hour = "HH:mm"
+            binding.textCockpitClock.format12Hour = "HH:mm"
+            binding.textCockpitClock.format24Hour = "HH:mm"
         } else {
             binding.textClock.format12Hour = "hh:mm"
             binding.textClock.format24Hour = "hh:mm"
+            binding.textCockpitClock.format12Hour = "hh:mm a"
+            binding.textCockpitClock.format24Hour = "hh:mm a"
         }
     }
 
@@ -408,7 +445,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun applyVehicleCustomizations() {
+    fun applyVehicleCustomizations() {
         // 1. Vehicle Model Name
         binding.textVehicleName.text = prefs.vehicleName.uppercase(Locale.getDefault())
 
@@ -427,7 +464,20 @@ class MainActivity : AppCompatActivity() {
         binding.imageCar.scaleX = factor
         binding.imageCar.scaleY = factor
 
-        // 4. Car Visual (Custom Image vs Built-in Presets)
+        // 4. Car Visual vs Full-Screen Cockpit Mode
+        val isCockpit = prefs.carPreset == PreferenceHelper.PRESET_COCKPIT
+        binding.cockpitContainer.visibility = if (isCockpit) View.VISIBLE else View.GONE
+        binding.virtualCockpitView.speedUnitMph = prefs.speedUnitMph
+        binding.virtualCockpitView.showTripInCenter = prefs.cockpitCenterTripMode
+        binding.virtualCockpitView.huBatteryVoltage = readHuBatteryVoltage()
+
+        if (isCockpit) {
+            obdManager.start()
+            return
+        } else {
+            obdManager.stop()
+        }
+
         if (prefs.carPreset == PreferenceHelper.PRESET_CUSTOM && prefs.customCarPath.isNotBlank()) {
             val file = File(prefs.customCarPath)
             if (file.exists()) {
@@ -450,6 +500,220 @@ class MainActivity : AppCompatActivity() {
             else -> R.drawable.car_swift
         }
         binding.imageCar.setImageResource(resId)
+    }
+
+    private fun setupCockpitMode() {
+        binding.virtualCockpitView.onCenterTapped = {
+            prefs.cockpitCenterTripMode = !prefs.cockpitCenterTripMode
+            binding.virtualCockpitView.showTripInCenter = prefs.cockpitCenterTripMode
+            val modeName = if (prefs.cockpitCenterTripMode) "ECU & Trip Telemetry" else "Compass & Navigation"
+            Toast.makeText(this, "Center view: $modeName", Toast.LENGTH_SHORT).show()
+        }
+
+        binding.btnExitCockpit.setOnClickListener {
+            val fallback = prefs.lastCarPreset.takeIf { it != PreferenceHelper.PRESET_COCKPIT }
+                ?: PreferenceHelper.PRESET_HATCHBACK
+            prefs.carPreset = fallback
+            applyVehicleCustomizations()
+        }
+
+        binding.btnCockpitObdStatus.setOnClickListener {
+            showObdSetupDialog()
+        }
+
+        binding.btnCockpitMil.setOnClickListener {
+            showReadOnlyDtcDialog()
+        }
+
+        binding.textCockpitMedia.setOnClickListener {
+            mediaSessionHelper.togglePlayPause()
+        }
+    }
+
+    fun renderCockpitTelemetry(
+        state: ObdConnectionState,
+        statusText: String,
+        snap: ObdSnapshot
+    ) {
+        lastObdState = state
+        lastObdSnapshot = snap
+        binding.virtualCockpitView.huBatteryVoltage = readHuBatteryVoltage()
+        binding.virtualCockpitView.updateTelemetry(state, snap)
+
+        binding.btnCockpitObdStatus.text = when (state) {
+            ObdConnectionState.CONNECTED -> "OBD-II: Connected"
+            ObdConnectionState.CONNECTING -> "OBD-II: Connecting..."
+            ObdConnectionState.SIMULATOR -> "SIMULATOR"
+            ObdConnectionState.ERROR -> "OBD-II: Permission"
+            ObdConnectionState.DISCONNECTED -> if (prefs.obdDeviceAddress.isEmpty()) "OBD-II: Setup" else "OBD-II: Reconnecting"
+            ObdConnectionState.IDLE -> "OBD-II: Idle"
+        }
+        binding.btnCockpitObdStatus.setTextColor(
+            when (state) {
+                ObdConnectionState.CONNECTED -> Color.parseColor("#34D399")
+                ObdConnectionState.SIMULATOR -> Color.parseColor("#FBBF24")
+                ObdConnectionState.ERROR, ObdConnectionState.DISCONNECTED -> Color.parseColor("#F87171")
+                else -> Color.parseColor("#CBD5E1")
+            }
+        )
+
+        val isLive = state == ObdConnectionState.CONNECTED || state == ObdConnectionState.SIMULATOR
+        val nowMs = System.currentTimeMillis()
+        val freshDtc = isLive && ObdProtocol.isFresh(snap.dtcTsMs, nowMs)
+        val hasMil = freshDtc && (snap.milOn == true || snap.storedDtcs.isNotEmpty())
+        if (hasMil) {
+            binding.btnCockpitMil.visibility = View.VISIBLE
+            val cnt = snap.storedDtcs.size.takeIf { it > 0 } ?: (snap.dtcCount ?: 0)
+            binding.btnCockpitMil.text = "MIL · $cnt DTC"
+        } else {
+            binding.btnCockpitMil.visibility = View.GONE
+        }
+
+        val distDisplay = if (prefs.speedUnitMph) {
+            String.format(Locale.US, "trip %.1f mi", snap.tripDistanceKm * 0.621371)
+        } else {
+            String.format(Locale.US, "trip %.1f km", snap.tripDistanceKm)
+        }
+        binding.textCockpitTrip.text = distDisplay
+
+        val peakRpmStr = if (snap.peakRpm > 0) "${snap.peakRpm}" else "--"
+        val peakSpdStr = if (snap.peakSpeedKmh > 0) {
+            if (prefs.speedUnitMph) "${(snap.peakSpeedKmh * 0.621371f).roundToInt()} mph" else "${snap.peakSpeedKmh} km/h"
+        } else {
+            "--"
+        }
+        binding.textCockpitPeak.text = "peak $peakRpmStr RPM · $peakSpdStr"
+    }
+
+    private fun showObdSetupDialog() {
+        val container = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(48, 36, 48, 24)
+        }
+
+        val infoText = TextView(this).apply {
+            val adapterLabel = prefs.obdDeviceName.ifEmpty { prefs.obdDeviceAddress.ifEmpty { "None selected" } }
+            text = "Current Adapter: $adapterLabel\nStatus: $lastObdState"
+            setTextColor(Color.parseColor("#CBD5E1"))
+            textSize = 13f
+        }
+        container.addView(infoText)
+
+        val btnPickDevice = Button(this).apply {
+            text = "Select Paired Bluetooth ELM327"
+            setOnClickListener {
+                ensureBluetoothAndPickDevice {
+                    infoText.text = "Current Adapter: ${prefs.obdDeviceName}\nSaved — tap Apply to connect"
+                }
+            }
+        }
+        container.addView(btnPickDevice)
+
+        val checkSim = CheckBox(this).apply {
+            text = "Use Synthetic ECU Simulator (Dev / Preview only)"
+            isChecked = prefs.obdSimulatorEnabled
+            setTextColor(Color.parseColor("#FBBF24"))
+        }
+        container.addView(checkSim)
+
+        val ccLabel = TextView(this).apply {
+            text = "Engine Displacement (cc) for MAP Mileage Estimate:"
+            setTextColor(Color.parseColor("#94A3B8"))
+            textSize = 12f
+            setPadding(0, 16, 0, 4)
+        }
+        container.addView(ccLabel)
+
+        val editCc = EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setText(prefs.engineDisplacementCc.toString())
+            setTextColor(Color.WHITE)
+        }
+        container.addView(editCc)
+
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("OBD-II & Cockpit Telemetry")
+            .setView(container)
+            .setPositiveButton("Apply") { _, _ ->
+                prefs.obdSimulatorEnabled = checkSim.isChecked
+                val cc = editCc.text.toString().toIntOrNull()?.coerceIn(400, 8000) ?: 1197
+                prefs.engineDisplacementCc = cc
+                if (prefs.carPreset == PreferenceHelper.PRESET_COCKPIT) {
+                    obdManager.start()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun ensureBluetoothAndPickDevice(onPicked: () -> Unit) {
+        if (!obdManager.hasBluetoothPermissions()) {
+            onBluetoothPermissionGranted = { showPairedObdPicker(onPicked) }
+            val perms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
+            } else {
+                arrayOf(Manifest.permission.BLUETOOTH, Manifest.permission.BLUETOOTH_ADMIN)
+            }
+            bluetoothPermissionLauncher.launch(perms)
+            return
+        }
+        showPairedObdPicker(onPicked)
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun showPairedObdPicker(onPicked: () -> Unit) {
+        if (!obdManager.isBluetoothAvailableAndEnabled()) {
+            Toast.makeText(this, "Enable Bluetooth first and pair your ELM327 dongle", Toast.LENGTH_LONG).show()
+            return
+        }
+        val devices = obdManager.getPairedDevices()
+        if (devices.isEmpty()) {
+            Toast.makeText(this, "No paired Bluetooth devices found", Toast.LENGTH_LONG).show()
+            return
+        }
+        val labels = devices.map { "${it.name ?: "Unknown"} (${it.address})" }.toTypedArray()
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Choose Paired OBD-II Adapter")
+            .setItems(labels) { _, which ->
+                val chosen = devices[which]
+                prefs.obdDeviceAddress = chosen.address
+                prefs.obdDeviceName = chosen.name ?: chosen.address
+                prefs.obdSimulatorEnabled = false
+                onPicked()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showReadOnlyDtcDialog() {
+        val dtcs = lastObdSnapshot.storedDtcs
+        val body = if (dtcs.isEmpty()) {
+            "Check Engine Light (MIL) is reported active, but no Mode 03 fault codes were returned yet."
+        } else {
+            "Stored Fault Codes (Read-Only):\n\n" + dtcs.joinToString("\n") { "• $it" } +
+                "\n\nDashFlow only reads fault codes and never clears ECU diagnostics."
+        }
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("ECU Fault Codes (Read-Only)")
+            .setMessage(body)
+            .setPositiveButton("Close", null)
+            .show()
+    }
+
+    private fun readHuBatteryVoltage(): Double? {
+        return try {
+            val intent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val mv = intent?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1) ?: -1
+            if (mv > 0) mv / 1000.0 else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun bearingToCompass(bearing: Float): String {
+        val dirs = arrayOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+        val idx = (((bearing % 360f) + 360f) % 360f / 45f).roundToInt() % 8
+        return dirs[idx]
     }
 
     private fun loadCustomCarBitmap(path: String): Bitmap? {
@@ -554,7 +818,8 @@ class MainActivity : AppCompatActivity() {
             PreferenceHelper.PRESET_SEDAN to dialogView.findViewById<Button>(R.id.btnPresetSedan),
             PreferenceHelper.PRESET_SUV to dialogView.findViewById<Button>(R.id.btnPresetSuv),
             PreferenceHelper.PRESET_SPORTS to dialogView.findViewById<Button>(R.id.btnPresetSports),
-            PreferenceHelper.PRESET_EV to dialogView.findViewById<Button>(R.id.btnPresetEv)
+            PreferenceHelper.PRESET_EV to dialogView.findViewById<Button>(R.id.btnPresetEv),
+            PreferenceHelper.PRESET_COCKPIT to dialogView.findViewById<Button>(R.id.btnPresetCockpit)
         )
         val sizeButtons = listOf(
             0.85f to dialogView.findViewById<Button>(R.id.btnSizeSmall),
@@ -641,6 +906,7 @@ class MainActivity : AppCompatActivity() {
                     PreferenceHelper.PRESET_SUV -> "SUV (Crossover Silhouette)"
                     PreferenceHelper.PRESET_SPORTS -> "Sports GT (Supercar Silhouette)"
                     PreferenceHelper.PRESET_EV -> "Cyber EV (Electric Silhouette)"
+                    PreferenceHelper.PRESET_COCKPIT -> "Virtual Cockpit (OBD-II)"
                     else -> "Hatchback"
                 }
                 textCarVisualStatus.text = "Active visual: $label"
@@ -793,6 +1059,11 @@ class MainActivity : AppCompatActivity() {
             prefs.bootLaunchLabel = draftLabel
             prefs.vehicleName = if (newName.isNotBlank()) newName else PreferenceHelper.DEFAULT_VEHICLE_NAME
             prefs.licensePlate = newPlate
+            if (selectedPreset != PreferenceHelper.PRESET_COCKPIT) {
+                prefs.lastCarPreset = selectedPreset
+            } else if (prefs.carPreset != PreferenceHelper.PRESET_COCKPIT) {
+                prefs.lastCarPreset = prefs.carPreset
+            }
             prefs.carPreset = selectedPreset
             prefs.carScale = selectedScale
             prefs.uiScale = selectedUiScale
@@ -1195,6 +1466,7 @@ class MainActivity : AppCompatActivity() {
     private fun loadWeather() {
         // Paint cached reading immediately for instant offline-first startup
         binding.textWeather.text = prefs.cachedWeather
+        binding.textCockpitWeather.text = prefs.cachedWeather
         updateWeatherIcon(prefs.weatherCode)
 
         lifecycleScope.launch {
@@ -1205,6 +1477,7 @@ class MainActivity : AppCompatActivity() {
             }
             val result = weatherService.fetchWeather(loc?.latitude, loc?.longitude)
             binding.textWeather.text = result.displayText
+            binding.textCockpitWeather.text = result.displayText
             updateWeatherIcon(result.weatherCode)
             if (prefs.autoNightDimming) {
                 brightnessHelper.applySunBasedDimming(weatherService.isNightTimeNow())

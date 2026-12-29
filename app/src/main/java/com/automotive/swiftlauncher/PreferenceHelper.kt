@@ -50,6 +50,12 @@ class PreferenceHelper(context: Context) {
         const val KEY_FLOATING_PILL_X = "pref_floating_pill_x"
         const val KEY_FLOATING_PILL_Y = "pref_floating_pill_y"
         const val KEY_LAST_MEDIA_VOLUME = "pref_last_media_volume"
+        const val KEY_LAST_CAR_PRESET = "pref_last_car_preset"
+        const val KEY_OBD_ADDRESS = "pref_obd_address"
+        const val KEY_OBD_NAME = "pref_obd_name"
+        const val KEY_OBD_SIMULATOR = "pref_obd_simulator"
+        const val KEY_ENGINE_CC = "pref_engine_cc"
+        const val KEY_COCKPIT_CENTER_TRIP = "pref_cockpit_center_trip"
 
         // Defaults
         const val DEFAULT_AA_PKG = "io.github.slashmax.openheadunit"
@@ -67,6 +73,7 @@ class PreferenceHelper(context: Context) {
         const val PRESET_SPORTS = "sports"
         const val PRESET_EV = "ev"
         const val PRESET_CUSTOM = "custom"
+        const val PRESET_COCKPIT = "cockpit"
 
         const val ICON_MODE_APP = "app"
         const val ICON_MODE_AA = "aa"
@@ -218,6 +225,30 @@ class PreferenceHelper(context: Context) {
     var uiScale: Float
         get() = prefs.getFloat(KEY_UI_SCALE, 1.0f)
         set(value) = prefs.edit().putFloat(KEY_UI_SCALE, value).apply()
+
+    var lastCarPreset: String
+        get() = prefs.getString(KEY_LAST_CAR_PRESET, PRESET_HATCHBACK) ?: PRESET_HATCHBACK
+        set(value) = prefs.edit().putString(KEY_LAST_CAR_PRESET, value).apply()
+
+    var obdDeviceAddress: String
+        get() = prefs.getString(KEY_OBD_ADDRESS, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_OBD_ADDRESS, value).apply()
+
+    var obdDeviceName: String
+        get() = prefs.getString(KEY_OBD_NAME, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_OBD_NAME, value).apply()
+
+    var obdSimulatorEnabled: Boolean
+        get() = prefs.getBoolean(KEY_OBD_SIMULATOR, false)
+        set(value) = prefs.edit().putBoolean(KEY_OBD_SIMULATOR, value).apply()
+
+    var engineDisplacementCc: Int
+        get() = prefs.getInt(KEY_ENGINE_CC, 1197)
+        set(value) = prefs.edit().putInt(KEY_ENGINE_CC, value).apply()
+
+    var cockpitCenterTripMode: Boolean
+        get() = prefs.getBoolean(KEY_COCKPIT_CENTER_TRIP, false)
+        set(value) = prefs.edit().putBoolean(KEY_COCKPIT_CENTER_TRIP, value).apply()
 
     private fun tilePkgKey(slot: Int): String = when (slot) {
         1 -> KEY_AA_PKG
