@@ -529,15 +529,18 @@ class MainActivity : AppCompatActivity() {
             Color.parseColor(PreferenceHelper.DEFAULT_ACCENT_COLOR)
         }
 
+        val isZeroPlugSelected = prefs.cockpitMode != PreferenceHelper.COCKPIT_MODE_OBD2
         val hasObdTarget = prefs.obdDeviceAddress.isNotEmpty() || prefs.obdSimulatorEnabled
-        binding.virtualCockpitView.zeroPlugMode = !hasObdTarget
+        val useZeroPlug = isZeroPlugSelected || !hasObdTarget
+        binding.virtualCockpitView.zeroPlugMode = useZeroPlug
+        binding.virtualCockpitView.huBatteryPct = readHuBatteryPct()
 
         if (isCockpit) {
             startGLoadSensor()
             if (speedometerHelper.hasLocationPermission()) {
                 speedometerHelper.start()
             }
-            if (hasObdTarget) {
+            if (!useZeroPlug) {
                 obdManager.start()
             } else {
                 obdManager.stop()
@@ -610,8 +613,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (prefs.carPreset == PreferenceHelper.PRESET_COCKPIT &&
-            prefs.obdDeviceAddress.isEmpty() && !prefs.obdSimulatorEnabled
+            (prefs.cockpitMode != PreferenceHelper.COCKPIT_MODE_OBD2 ||
+                (prefs.obdDeviceAddress.isEmpty() && !prefs.obdSimulatorEnabled))
         ) {
+            binding.virtualCockpitView.gpsHasFix = (loc != null || kmh != null)
             binding.virtualCockpitView.gpsSpeedKmh = kmh
             updateZeroPlugOverlayStats()
         }
@@ -642,6 +647,7 @@ class MainActivity : AppCompatActivity() {
         binding.virtualCockpitView.gLoad = smoothedGLoad
         binding.virtualCockpitView.peakGLoad = peakGLoad
         binding.virtualCockpitView.huBatteryVoltage = readHuBatteryVoltage()
+        binding.virtualCockpitView.huBatteryPct = readHuBatteryPct()
         binding.virtualCockpitView.updateTelemetry(ObdConnectionState.IDLE, ObdSnapshot())
 
         binding.btnCockpitMil.visibility = View.GONE
@@ -739,9 +745,52 @@ class MainActivity : AppCompatActivity() {
             setPadding(48, 36, 48, 24)
         }
 
+        // Two-option Cockpit Mode Switcher: OBD-II (RPM + Speed) vs Zero-Plug (GPS + G-Load)
+        var selectedMode = prefs.cockpitMode
+        val modeRow = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, 20)
+        }
+        val btnModeObd = Button(this).apply {
+            text = "OBD-II\n(RPM + Speed)"
+            textSize = 12f
+            isAllCaps = false
+            layoutParams = android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = 10
+            }
+        }
+        val btnModeZeroPlug = Button(this).apply {
+            text = "Zero-Plug\n(GPS + G-Load)"
+            textSize = 12f
+            isAllCaps = false
+            layoutParams = android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = 10
+            }
+        }
+        fun refreshModeButtons() {
+            val accent = try { Color.parseColor(prefs.accentColor) } catch (_: Exception) { Color.parseColor(PreferenceHelper.DEFAULT_ACCENT_COLOR) }
+            val obdSelected = selectedMode == PreferenceHelper.COCKPIT_MODE_OBD2
+            btnModeObd.setTextColor(if (obdSelected) accent else Color.parseColor("#CBD5E1"))
+            btnModeObd.setBackgroundColor(if (obdSelected) Color.parseColor("#132A2E") else Color.parseColor("#111827"))
+            btnModeZeroPlug.setTextColor(if (!obdSelected) accent else Color.parseColor("#CBD5E1"))
+            btnModeZeroPlug.setBackgroundColor(if (!obdSelected) Color.parseColor("#132A2E") else Color.parseColor("#111827"))
+        }
+        btnModeObd.setOnClickListener {
+            selectedMode = PreferenceHelper.COCKPIT_MODE_OBD2
+            refreshModeButtons()
+        }
+        btnModeZeroPlug.setOnClickListener {
+            selectedMode = PreferenceHelper.COCKPIT_MODE_ZERO_PLUG
+            refreshModeButtons()
+        }
+        refreshModeButtons()
+        modeRow.addView(btnModeObd)
+        modeRow.addView(btnModeZeroPlug)
+        container.addView(modeRow)
+
         val infoText = TextView(this).apply {
             val adapterLabel = prefs.obdDeviceName.ifEmpty { prefs.obdDeviceAddress.ifEmpty { "None selected" } }
-            text = "Current Adapter: $adapterLabel\nStatus: $lastObdState"
+            text = "OBD-II Adapter: $adapterLabel\nStatus: $lastObdState"
             setTextColor(Color.parseColor("#CBD5E1"))
             textSize = 13f
         }
@@ -751,7 +800,9 @@ class MainActivity : AppCompatActivity() {
             text = "Select Paired Bluetooth ELM327"
             setOnClickListener {
                 ensureBluetoothAndPickDevice {
-                    infoText.text = "Current Adapter: ${prefs.obdDeviceName}\nSaved — tap Apply to connect"
+                    selectedMode = PreferenceHelper.COCKPIT_MODE_OBD2
+                    refreshModeButtons()
+                    infoText.text = "OBD-II Adapter: ${prefs.obdDeviceName}\nSaved — tap Apply to connect"
                 }
             }
         }
@@ -761,6 +812,12 @@ class MainActivity : AppCompatActivity() {
             text = "Use Synthetic ECU Simulator (Dev / Preview only)"
             isChecked = prefs.obdSimulatorEnabled
             setTextColor(Color.parseColor("#FBBF24"))
+            setOnCheckedChangeListener { _, isChecked ->
+                if (isChecked) {
+                    selectedMode = PreferenceHelper.COCKPIT_MODE_OBD2
+                    refreshModeButtons()
+                }
+            }
         }
         container.addView(checkSim)
 
@@ -783,15 +840,10 @@ class MainActivity : AppCompatActivity() {
             .setTitle("Cockpit Mode & OBD-II")
             .setView(container)
             .setPositiveButton("Apply") { _, _ ->
+                prefs.cockpitMode = selectedMode
                 prefs.obdSimulatorEnabled = checkSim.isChecked
                 val cc = editCc.text.toString().toIntOrNull()?.coerceIn(400, 8000) ?: 1197
                 prefs.engineDisplacementCc = cc
-                applyVehicleCustomizations()
-            }
-            .setNeutralButton("Use Zero-Plug (GPS+G)") { _, _ ->
-                prefs.obdSimulatorEnabled = false
-                prefs.obdDeviceAddress = ""
-                prefs.obdDeviceName = ""
                 applyVehicleCustomizations()
             }
             .setNegativeButton("Cancel", null)
@@ -857,6 +909,17 @@ class MainActivity : AppCompatActivity() {
             val intent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
             val mv = intent?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1) ?: -1
             if (mv > 0) mv / 1000.0 else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun readHuBatteryPct(): Int? {
+        return try {
+            val intent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+            if (level >= 0 && scale > 0) ((level * 100f) / scale).roundToInt().coerceIn(0, 100) else null
         } catch (_: Exception) {
             null
         }

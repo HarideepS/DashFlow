@@ -56,6 +56,9 @@ class PreferenceHelper(context: Context) {
         const val KEY_OBD_SIMULATOR = "pref_obd_simulator"
         const val KEY_ENGINE_CC = "pref_engine_cc"
         const val KEY_COCKPIT_CENTER_TRIP = "pref_cockpit_center_trip"
+        const val KEY_COCKPIT_MODE = "pref_cockpit_mode"
+        const val COCKPIT_MODE_ZERO_PLUG = "zero_plug"
+        const val COCKPIT_MODE_OBD2 = "obd2"
 
         // Defaults
         const val DEFAULT_AA_PKG = "io.github.slashmax.openheadunit"
@@ -249,6 +252,10 @@ class PreferenceHelper(context: Context) {
     var cockpitCenterTripMode: Boolean
         get() = prefs.getBoolean(KEY_COCKPIT_CENTER_TRIP, true)
         set(value) = prefs.edit().putBoolean(KEY_COCKPIT_CENTER_TRIP, value).apply()
+
+    var cockpitMode: String
+        get() = prefs.getString(KEY_COCKPIT_MODE, COCKPIT_MODE_ZERO_PLUG) ?: COCKPIT_MODE_ZERO_PLUG
+        set(value) = prefs.edit().putString(KEY_COCKPIT_MODE, value).apply()
 
     private fun tilePkgKey(slot: Int): String = when (slot) {
         1 -> KEY_AA_PKG

@@ -103,6 +103,18 @@ class VirtualCockpitView @JvmOverloads constructor(
             invalidate()
         }
 
+    var huBatteryPct: Int? = null
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    var gpsHasFix: Boolean = false
+        set(value) {
+            field = value
+            invalidate()
+        }
+
     var onCenterTapped: (() -> Unit)? = null
 
     private var snapshot = ObdSnapshot()
@@ -186,13 +198,13 @@ class VirtualCockpitView @JvmOverloads constructor(
             isZeroPlugActive -> gpsSpeedKmh
             else -> null
         }
-        val targetLeftVal = if (isZeroPlugActive) gLoad.coerceIn(0f, 2.0f) else (freshRpm ?: 0).toFloat()
+        val targetLeftVal = if (isZeroPlugActive) (gLoad * 100f).coerceIn(0f, 120f) else (freshRpm ?: 0).toFloat()
         val targetSpeed = (if (speedUnitMph && freshSpeedKmh != null) (freshSpeedKmh * 0.621371f) else (freshSpeedKmh ?: 0).toFloat())
 
         // Smooth needle interpolation
         displayLeftVal += (targetLeftVal - displayLeftVal) * 0.35f
         displaySpeed += (targetSpeed - displaySpeed) * 0.35f
-        val leftSnapEps = if (isZeroPlugActive) 0.01f else 8f
+        val leftSnapEps = if (isZeroPlugActive) 0.5f else 8f
         if (abs(targetLeftVal - displayLeftVal) < leftSnapEps) displayLeftVal = targetLeftVal
         if (abs(targetSpeed - displaySpeed) < 0.4f) displaySpeed = targetSpeed
 
@@ -238,16 +250,16 @@ class VirtualCockpitView @JvmOverloads constructor(
         // 2. Perspective Horizon Grid & Flowing Energy Ribbons
         drawPerspectiveGrid(canvas, w, h, centerX, dialCy)
 
-        // 3. Flanking Angled Telemetry Wings (Left: Coolant Temp or Peak G, Right: Voltage + Source)
+        // 3. Flanking Angled Telemetry Wings (Zero-Plug: GPS 3D & BAT %, OBD-II: Coolant & Voltage)
         if (isZeroPlugActive) {
-            drawGLoadWing(canvas, w, h, peakGLoad)
+            drawGpsWing(canvas, w, h, gpsHasFix, gpsSpeedKmh)
+            drawHuBatteryWing(canvas, w, h, huBatteryPct, huBatteryVoltage)
         } else {
             val freshCoolant = if (isObdLive && ObdProtocol.isFresh(snapshot.coolantTsMs, nowMs)) snapshot.coolantTempC else null
             drawCoolantWing(canvas, w, h, freshCoolant)
+            val freshObdVoltage = if (isObdLive && ObdProtocol.isFresh(snapshot.voltageTsMs, nowMs)) snapshot.obdVoltage else null
+            drawVoltageWing(canvas, w, h, freshObdVoltage, huBatteryVoltage)
         }
-
-        val freshObdVoltage = if (isObdLive && ObdProtocol.isFresh(snapshot.voltageTsMs, nowMs)) snapshot.obdVoltage else null
-        drawVoltageWing(canvas, w, h, freshObdVoltage, huBatteryVoltage)
 
         // 4. Center Interactive Bridge (Trip Stats by default, or Compass)
         centerHitRect.set(leftCx + dialRadius * 0.65f, dialCy - h * 0.28f, rightCx - dialRadius * 0.65f, dialCy + h * 0.28f)
@@ -257,10 +269,9 @@ class VirtualCockpitView @JvmOverloads constructor(
             drawCenterCompass(canvas, centerX, dialCy, dialRadius)
         }
 
-        // 5. Left Dial: G-Load (Zero-Plug) OR RPM (OBD-II / Simulator)
+        // 5. Left Dial: G-Load x100 (0-120, redline 100-120) OR RPM (0-80 x100, redline 6500-8000)
         if (isZeroPlugActive) {
             val gCenter = String.format(java.util.Locale.US, "%.2f", gLoad.coerceIn(0f, 9.99f))
-            val gSub = String.format(java.util.Locale.US, "G-LOAD · PK %.2f", peakGLoad)
             drawVirtualCockpitDial(
                 canvas = canvas,
                 cx = leftCx,
@@ -268,13 +279,13 @@ class VirtualCockpitView @JvmOverloads constructor(
                 radius = dialRadius,
                 coreShader = dialCoreShaderL,
                 value = displayLeftVal,
-                max = 2.0f,
-                majorSteps = 4,
-                minorPerMajor = 5,
-                labelStep = 0.5f,
-                redlineFrom = 1.2f,
+                max = 120f,
+                majorSteps = 6,
+                minorPerMajor = 2,
+                labelStep = 20f,
+                redlineFrom = 100f,
                 centerText = gCenter,
-                centerSub = gSub
+                centerSub = "G-LOAD"
             )
         } else {
             val gearText = when {
@@ -514,7 +525,9 @@ class VirtualCockpitView @JvmOverloads constructor(
         canvas.drawPath(workPath, fillPaint)
 
         // Geometric squared-off center readout
-        drawSportGlyphString(canvas, centerText, cx, cy + radius * 0.02f, radius * 0.0072f, Color.WHITE)
+        val baseScale = radius * 0.0072f
+        val adjScale = if (centerText.length >= 4) baseScale * 0.80f else baseScale
+        drawSportGlyphString(canvas, centerText, cx, cy + radius * 0.02f, adjScale, Color.WHITE)
         if (centerSub.isNotEmpty()) {
             textPaint.textSize = radius * 0.088f
             textPaint.textSkewX = -0.14f
@@ -642,38 +655,35 @@ class VirtualCockpitView @JvmOverloads constructor(
     ) {
         if (isZeroPlugActive) {
             textPaint.textAlign = Paint.Align.CENTER
-            textPaint.textSize = dialRadius * 0.08f
-            textPaint.color = accentColor
-            canvas.drawText("TRIP STATS · GPS + G-LOAD", cx, cy - dialRadius * 0.42f, textPaint)
+            textPaint.textSize = dialRadius * 0.085f
+            textPaint.color = Color.parseColor("#CBD5E1")
+            canvas.drawText("Current drive", cx, cy - dialRadius * 0.44f, textPaint)
 
             val distStr = if (speedUnitMph) {
                 String.format(java.util.Locale.US, "%.1f mi", zeroPlugTripKm * 0.621371)
             } else {
                 String.format(java.util.Locale.US, "%.1f km", zeroPlugTripKm)
             }
+            textPaint.textSize = dialRadius * 0.17f
+            textPaint.color = Color.WHITE
+            canvas.drawText(distStr, cx, cy - dialRadius * 0.20f, textPaint)
+
+            val mins = zeroPlugElapsedSec / 60
+            val secs = zeroPlugElapsedSec % 60
+            val timeStr = String.format(java.util.Locale.US, "%02d:%02d h", mins, secs)
+            canvas.drawText(timeStr, cx, cy + dialRadius * 0.04f, textPaint)
+
             val avgKmh = if (zeroPlugElapsedSec > 10) {
                 ((zeroPlugTripKm / (zeroPlugElapsedSec / 3600.0)).toFloat()).roundToInt()
             } else 0
             val avgStr = if (speedUnitMph) {
-                "${(avgKmh * 0.621371f).roundToInt()} mph"
+                "Avg ${(avgKmh * 0.621371f).roundToInt()} mph"
             } else {
-                "$avgKmh km/h"
+                "Avg $avgKmh km/h"
             }
-
-            textPaint.textSize = dialRadius * 0.145f
-            textPaint.color = Color.WHITE
-            canvas.drawText("$distStr  ·  AVG $avgStr", cx, cy - dialRadius * 0.22f, textPaint)
-
-            textPaint.textSize = dialRadius * 0.095f
-            textPaint.color = Color.parseColor("#CBD5E1")
-            val peakSpdStr = if (zeroPlugPeakSpeedKmh > 0) {
-                if (speedUnitMph) "${(zeroPlugPeakSpeedKmh * 0.621371f).roundToInt()} mph" else "$zeroPlugPeakSpeedKmh km/h"
-            } else "--"
-            val peakGStr = String.format(java.util.Locale.US, "%.2fG", peakGLoad)
-            canvas.drawText("PEAK $peakGStr   ·   MAX $peakSpdStr", cx, cy + dialRadius * 0.04f, textPaint)
-
-            val runStr = ObdProtocol.formatRuntime(zeroPlugElapsedSec)
-            canvas.drawText("DRIVE  $runStr", cx, cy + dialRadius * 0.24f, textPaint)
+            textPaint.textSize = dialRadius * 0.11f
+            textPaint.color = accentColor
+            canvas.drawText(avgStr, cx, cy + dialRadius * 0.27f, textPaint)
             return
         }
 
@@ -718,7 +728,7 @@ class VirtualCockpitView @JvmOverloads constructor(
         canvas.drawText("IAT $iatStr   ·   $runStr", cx, cy + dialRadius * 0.22f, textPaint)
     }
 
-    private fun drawGLoadWing(canvas: Canvas, w: Float, h: Float, peakG: Float) {
+    private fun drawGpsWing(canvas: Canvas, w: Float, h: Float, hasFix: Boolean, speedKmh: Int?) {
         val xOut = w * 0.022f
         val xIn = w * 0.088f
         val topOut = h * 0.24f
@@ -736,25 +746,59 @@ class VirtualCockpitView @JvmOverloads constructor(
         linePaint.color = Color.argb(115, 148, 163, 184)
         canvas.drawPath(workPath, linePaint)
 
-        val pct = (peakG / 1.5f).coerceIn(0f, 1f)
+        val pct = when {
+            hasFix && speedKmh != null -> 0.85f
+            hasFix -> 0.55f
+            else -> 0.12f
+        }
         drawWingSegments(canvas, xOut + w * 0.014f, h * 0.30f, h * 0.70f, w * 0.008f, pct, isLeft = true)
 
         val lblX = xOut + w * 0.044f
         textPaint.textAlign = Paint.Align.CENTER
         textPaint.textSize = h * 0.026f
         textPaint.color = Color.parseColor("#EF4444")
-        canvas.drawText("1.5G", lblX, h * 0.32f, textPaint)
+        canvas.drawText("3D", lblX, h * 0.32f, textPaint)
 
-        textPaint.color = if (peakG >= 1.0f) Color.parseColor("#FBBF24") else Color.parseColor("#E2E8F0")
-        canvas.drawText(String.format(java.util.Locale.US, "%.2fG", peakG), lblX, h * 0.50f, textPaint)
+        textPaint.color = if (hasFix) Color.parseColor("#E2E8F0") else Color.parseColor("#94A3B8")
+        canvas.drawText("GPS", lblX, h * 0.51f, textPaint)
 
-        textPaint.textSize = h * 0.022f
-        textPaint.color = accentColor
-        canvas.drawText("PEAK G", lblX, h * 0.56f, textPaint)
-
-        textPaint.textSize = h * 0.026f
         textPaint.color = Color.parseColor("#94A3B8")
-        canvas.drawText("0.0", lblX, h * 0.70f, textPaint)
+        canvas.drawText("0", lblX, h * 0.70f, textPaint)
+    }
+
+    private fun drawHuBatteryWing(canvas: Canvas, w: Float, h: Float, pctVal: Int?, huVolt: Double?) {
+        val xOut = w * 0.978f
+        val xIn = w * 0.912f
+        val topOut = h * 0.24f
+        val topIn = h * 0.195f
+        val botIn = h * 0.805f
+        val botOut = h * 0.76f
+
+        workPath.reset()
+        workPath.moveTo(xOut, topOut); workPath.lineTo(xIn, topIn)
+        workPath.lineTo(xIn, botIn); workPath.lineTo(xOut, botOut); workPath.close()
+
+        fillPaint.color = Color.argb(210, 9, 13, 21)
+        canvas.drawPath(workPath, fillPaint)
+        linePaint.strokeWidth = 1.2f
+        linePaint.color = Color.argb(115, 148, 163, 184)
+        canvas.drawPath(workPath, linePaint)
+
+        val pct = (pctVal ?: 65).coerceIn(0, 100) / 100f
+        drawWingSegments(canvas, xOut - w * 0.022f, h * 0.30f, h * 0.70f, w * 0.008f, pct, isLeft = false)
+
+        val lblX = xOut - w * 0.044f
+        textPaint.textAlign = Paint.Align.CENTER
+        textPaint.textSize = h * 0.025f
+        textPaint.color = Color.parseColor("#94A3B8")
+        canvas.drawText("100%", lblX, h * 0.32f, textPaint)
+
+        textPaint.color = Color.parseColor("#E2E8F0")
+        val midLabel = if (pctVal != null) "BAT" else (huVolt?.let { String.format(java.util.Locale.US, "%.1fV", it) } ?: "BAT")
+        canvas.drawText(midLabel, lblX, h * 0.51f, textPaint)
+
+        textPaint.color = Color.parseColor("#EF4444")
+        canvas.drawText("0%", lblX, h * 0.70f, textPaint)
     }
 
     private fun drawCoolantWing(canvas: Canvas, w: Float, h: Float, coolantC: Int?) {
