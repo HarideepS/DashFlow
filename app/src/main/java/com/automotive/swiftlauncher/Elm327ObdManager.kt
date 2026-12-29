@@ -40,6 +40,8 @@ class Elm327ObdManager(
     private var snapshot = ObdSnapshot()
     private var lastIntegrateMs = 0L
     private var tripFuelLiters = 0.0
+    @Volatile
+    private var sessionToken = 0L
 
     fun hasBluetoothPermissions(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -72,36 +74,41 @@ class Elm327ObdManager(
 
     fun start() {
         stop()
+        val myToken = ++sessionToken
         lastIntegrateMs = System.currentTimeMillis()
 
         if (prefs.obdSimulatorEnabled) {
-            startSimulatorLoop()
+            startSimulatorLoop(myToken)
             return
         }
 
         val address = prefs.obdDeviceAddress.trim()
         if (address.isEmpty()) {
-            emit(ObdConnectionState.DISCONNECTED, "No OBD-II adapter selected")
+            emit(ObdConnectionState.DISCONNECTED, "No OBD-II adapter selected", snapshot, myToken)
             return
         }
         if (!hasBluetoothPermissions()) {
-            emit(ObdConnectionState.ERROR, "Bluetooth permission required")
+            emit(ObdConnectionState.ERROR, "Bluetooth permission required", snapshot, myToken)
             return
         }
         val adapter = getBluetoothAdapter()
         if (adapter == null || !adapter.isEnabled) {
-            emit(ObdConnectionState.DISCONNECTED, "Bluetooth is off")
+            emit(ObdConnectionState.DISCONNECTED, "Bluetooth is off", snapshot, myToken)
             return
         }
 
-        startBluetoothLoop(adapter, address)
+        startBluetoothLoop(adapter, address, myToken)
     }
 
     fun stop() {
+        val stopToken = ++sessionToken
         workerJob?.cancel()
         workerJob = null
         closeSocketQuietly()
-        emit(ObdConnectionState.IDLE, "Idle")
+        snapshot = ObdSnapshot()
+        lastIntegrateMs = 0L
+        tripFuelLiters = 0.0
+        emit(ObdConnectionState.IDLE, "Idle", snapshot, stopToken)
     }
 
     private fun getBluetoothAdapter(): BluetoothAdapter? {
@@ -110,11 +117,11 @@ class Elm327ObdManager(
     }
 
     @SuppressLint("MissingPermission")
-    private fun startBluetoothLoop(adapter: BluetoothAdapter, address: String) {
+    private fun startBluetoothLoop(adapter: BluetoothAdapter, address: String, myToken: Long) {
         workerJob = scope.launch {
-            while (isActive) {
+            while (isActive && sessionToken == myToken) {
                 try {
-                    emit(ObdConnectionState.CONNECTING, "Connecting to ${prefs.obdDeviceName.ifEmpty { address }}...")
+                    emit(ObdConnectionState.CONNECTING, "Connecting to ${prefs.obdDeviceName.ifEmpty { address }}...", snapshot, myToken)
                     val device = adapter.getRemoteDevice(address)
                     try {
                         adapter.cancelDiscovery()
@@ -130,12 +137,12 @@ class Elm327ObdManager(
                         throw IllegalStateException("ELM327 init failed")
                     }
 
-                    emit(ObdConnectionState.CONNECTED, "OBD-II Connected")
-                    pollLoop(input, output)
+                    emit(ObdConnectionState.CONNECTED, "OBD-II Connected", snapshot, myToken)
+                    pollLoop(input, output, myToken)
                 } catch (e: Exception) {
                     closeSocketQuietly()
-                    if (!isActive) break
-                    emit(ObdConnectionState.DISCONNECTED, "Disconnected — retrying...")
+                    if (!isActive || sessionToken != myToken) break
+                    emit(ObdConnectionState.DISCONNECTED, "Disconnected — retrying...", snapshot, myToken)
                     delay(3000L)
                 }
             }
@@ -151,10 +158,10 @@ class Elm327ObdManager(
         return true
     }
 
-    private suspend fun CoroutineScope.pollLoop(input: InputStream, output: OutputStream) {
+    private suspend fun CoroutineScope.pollLoop(input: InputStream, output: OutputStream, myToken: Long) {
         var cycle = 0
         var fetchDtcsNext = true
-        while (isActive) {
+        while (isActive && sessionToken == myToken) {
             val now = System.currentTimeMillis()
 
             // Fast PIDs every cycle
@@ -196,7 +203,7 @@ class Elm327ObdManager(
             }
 
             updateTripAndFuelCalculations(System.currentTimeMillis())
-            emit(ObdConnectionState.CONNECTED, "OBD-II Connected")
+            emit(ObdConnectionState.CONNECTED, "OBD-II Connected", snapshot, myToken)
             cycle++
             delay(60L)
         }
@@ -308,10 +315,10 @@ class Elm327ObdManager(
         }
     }
 
-    private fun startSimulatorLoop() {
+    private fun startSimulatorLoop(myToken: Long) {
         workerJob = scope.launch {
             val startMs = System.currentTimeMillis()
-            while (isActive) {
+            while (isActive && sessionToken == myToken) {
                 val now = System.currentTimeMillis()
                 val elapsedSec = ((now - startMs) / 1000.0)
                 // Smooth 14-second synthetic driving cycle for development & testing
@@ -352,7 +359,7 @@ class Elm327ObdManager(
                 )
 
                 updateTripAndFuelCalculations(now)
-                emit(ObdConnectionState.SIMULATOR, "SIMULATOR (Synthetic ECU)", snapshot)
+                emit(ObdConnectionState.SIMULATOR, "SIMULATOR (Synthetic ECU)", snapshot, myToken)
                 delay(100L)
             }
         }
@@ -365,7 +372,13 @@ class Elm327ObdManager(
         activeSocket = null
     }
 
-    private fun emit(state: ObdConnectionState, statusText: String, snap: ObdSnapshot = snapshot) {
+    private fun emit(
+        state: ObdConnectionState,
+        statusText: String,
+        snap: ObdSnapshot = snapshot,
+        token: Long = sessionToken
+    ) {
+        if (token != sessionToken) return
         onUpdate(state, statusText, snap)
     }
 }

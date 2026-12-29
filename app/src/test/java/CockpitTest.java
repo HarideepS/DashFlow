@@ -162,5 +162,12 @@ public class CockpitTest {
         assertEquals(PreferenceHelper.PRESET_HATCHBACK, prefs.getCarPreset());
         assertEquals(View.VISIBLE, rootLayout.getVisibility());
         assertEquals(View.GONE, cockpitContainer.getVisibility());
+
+        // Home Cockpit button launches Cockpit directly in 1 tap
+        activity.findViewById(R.id.btnHomeCockpit).performClick();
+        assertEquals(PreferenceHelper.PRESET_COCKPIT, prefs.getCarPreset());
+        assertEquals(View.VISIBLE, cockpitContainer.getVisibility());
+        activity.findViewById(R.id.btnExitCockpit).performClick();
+        assertEquals(PreferenceHelper.PRESET_HATCHBACK, prefs.getCarPreset());
     }
 }

@@ -420,6 +420,7 @@ class MainActivity : AppCompatActivity() {
         binding.playingBars.setColorFilter(parsedColor)
         binding.textDayDate.setTextColor(parsedColor)
         binding.textSpeedUnit.setTextColor(parsedColor)
+        binding.labelHomeCockpit.setTextColor(parsedColor)
         binding.speedometerContainer.background = createTintedPillDrawable(
             parsedColor,
             fillAlpha = 20,
@@ -551,13 +552,18 @@ class MainActivity : AppCompatActivity() {
                 speedometerHelper.start()
             }
             if (!useZeroPlug) {
+                if (!prefs.obdSimulatorEnabled && prefs.obdDeviceAddress.isEmpty()) {
+                    lastObdSnapshot = ObdSnapshot()
+                }
                 obdManager.start()
             } else {
+                lastObdSnapshot = ObdSnapshot()
                 obdManager.stop()
                 renderZeroPlugTelemetry()
             }
             return
         } else {
+            lastObdSnapshot = ObdSnapshot()
             stopGLoadSensor()
             obdManager.stop()
         }
@@ -666,6 +672,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupCockpitMode() {
+        binding.btnHomeCockpit.setOnClickListener {
+            if (prefs.carPreset != PreferenceHelper.PRESET_COCKPIT) {
+                prefs.lastCarPreset = prefs.carPreset
+            }
+            prefs.carPreset = PreferenceHelper.PRESET_COCKPIT
+            applyVehicleCustomizations()
+        }
+
         binding.virtualCockpitView.onCenterTapped = {
             prefs.cockpitCenterTripMode = !prefs.cockpitCenterTripMode
             binding.virtualCockpitView.showTripInCenter = prefs.cockpitCenterTripMode
@@ -789,6 +803,76 @@ class MainActivity : AppCompatActivity() {
         binding.textCockpitPeak.text = "peak $peakRpmStr RPM · $peakSpdStr"
     }
 
+    private fun showStyledDarkDialog(builder: AlertDialog.Builder): AlertDialog {
+        val dialog = builder.create()
+        dialog.show()
+        val accent = parseAccentColor()
+        dialog.window?.setBackgroundDrawable(
+            GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 24f
+                setColor(Color.parseColor("#111720"))
+                setStroke(2, Color.parseColor("#2A364B"))
+            }
+        )
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.apply {
+            setTextColor(accent)
+            isAllCaps = false
+        }
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.apply {
+            setTextColor(Color.parseColor("#CBD5E1"))
+            isAllCaps = false
+        }
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.apply {
+            setTextColor(Color.parseColor("#38BDF8"))
+            isAllCaps = false
+        }
+        return dialog
+    }
+
+    private fun styleDarkButton(btn: Button, accentBorder: Boolean = false, selected: Boolean = false) {
+        val accent = parseAccentColor()
+        btn.setTextColor(
+            when {
+                selected -> accent
+                accentBorder -> Color.parseColor("#F8FAFC")
+                else -> Color.parseColor("#E2E8F0")
+            }
+        )
+        btn.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 16f
+            setColor(Color.parseColor(if (selected) "#132A2E" else "#1E293B"))
+            setStroke(2, if (selected || accentBorder) accent else Color.parseColor("#334155"))
+        }
+        btn.setPadding(24, 14, 24, 14)
+        btn.isAllCaps = false
+    }
+
+    private fun showObdPlugRequiredDialog() {
+        val msg = TextView(this).apply {
+            text = "OBD-II Mode requires a Bluetooth ELM327 adapter plugged into your car's OBD-II port to read live ECU RPM, Coolant Temp, Voltage & Fault Codes.\n\nNo adapter is currently paired. You can pair your ELM327 plug now or switch to Zero-Plug (GPS + G-Load) without any hardware."
+            setTextColor(Color.parseColor("#CBD5E1"))
+            textSize = 14f
+            setPadding(48, 28, 48, 16)
+        }
+        val builder = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("OBD-II Adapter Required")
+            .setView(msg)
+            .setPositiveButton("Pair ELM327") { _, _ ->
+                ensureBluetoothAndPickDevice {
+                    prefs.cockpitMode = PreferenceHelper.COCKPIT_MODE_OBD2
+                    applyVehicleCustomizations()
+                }
+            }
+            .setNeutralButton("Use Zero-Plug (GPS+G)") { _, _ ->
+                prefs.cockpitMode = PreferenceHelper.COCKPIT_MODE_ZERO_PLUG
+                applyVehicleCustomizations()
+            }
+            .setNegativeButton("Keep OBD-II Layout", null)
+        showStyledDarkDialog(builder)
+    }
+
     private fun showObdSetupDialog() {
         val container = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.VERTICAL
@@ -806,7 +890,6 @@ class MainActivity : AppCompatActivity() {
         val btnModeObd = Button(this).apply {
             text = "OBD-II\n(RPM + Speed)"
             textSize = 12f
-            isAllCaps = false
             layoutParams = android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginEnd = 10
             }
@@ -814,7 +897,6 @@ class MainActivity : AppCompatActivity() {
         val btnModeZeroPlug = Button(this).apply {
             text = "Zero-Plug\n(GPS + G-Load)"
             textSize = 12f
-            isAllCaps = false
             layoutParams = android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginStart = 10
             }
@@ -836,13 +918,22 @@ class MainActivity : AppCompatActivity() {
         }
         colorRow.addView(colorLabel)
 
+        val btnPickDevice = Button(this).apply {
+            text = "Select Paired Bluetooth ELM327"
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = 12
+                bottomMargin = 12
+            }
+        }
+
         fun refreshModeButtons() {
-            val accent = try { Color.parseColor(selectedAccentHex) } catch (_: Exception) { Color.parseColor(PreferenceHelper.DEFAULT_ACCENT_COLOR) }
             val obdSelected = selectedMode == PreferenceHelper.COCKPIT_MODE_OBD2
-            btnModeObd.setTextColor(if (obdSelected) accent else Color.parseColor("#CBD5E1"))
-            btnModeObd.setBackgroundColor(if (obdSelected) Color.parseColor("#132A2E") else Color.parseColor("#111827"))
-            btnModeZeroPlug.setTextColor(if (!obdSelected) accent else Color.parseColor("#CBD5E1"))
-            btnModeZeroPlug.setBackgroundColor(if (!obdSelected) Color.parseColor("#132A2E") else Color.parseColor("#111827"))
+            styleDarkButton(btnModeObd, accentBorder = obdSelected, selected = obdSelected)
+            styleDarkButton(btnModeZeroPlug, accentBorder = !obdSelected, selected = !obdSelected)
+            styleDarkButton(btnPickDevice, accentBorder = true, selected = false)
             for ((hex, dot) in swatchViews) {
                 val isSelected = hex.equals(selectedAccentHex, ignoreCase = true)
                 dot.background = GradientDrawable().apply {
@@ -895,14 +986,11 @@ class MainActivity : AppCompatActivity() {
         }
         container.addView(infoText)
 
-        val btnPickDevice = Button(this).apply {
-            text = "Select Paired Bluetooth ELM327"
-            setOnClickListener {
-                ensureBluetoothAndPickDevice {
-                    selectedMode = PreferenceHelper.COCKPIT_MODE_OBD2
-                    refreshModeButtons()
-                    infoText.text = "OBD-II Adapter: ${prefs.obdDeviceName}\nSaved — tap Apply to connect"
-                }
+        btnPickDevice.setOnClickListener {
+            ensureBluetoothAndPickDevice {
+                selectedMode = PreferenceHelper.COCKPIT_MODE_OBD2
+                refreshModeButtons()
+                infoText.text = "OBD-II Adapter: ${prefs.obdDeviceName}\nSaved — tap Apply to connect"
             }
         }
         container.addView(btnPickDevice)
@@ -911,11 +999,20 @@ class MainActivity : AppCompatActivity() {
             text = "Use Synthetic ECU Simulator (Dev / Preview only)"
             isChecked = prefs.obdSimulatorEnabled
             setTextColor(Color.parseColor("#FBBF24"))
+            buttonTintList = ColorStateList.valueOf(Color.parseColor("#FBBF24"))
             setOnCheckedChangeListener { _, isChecked ->
                 if (isChecked) {
                     selectedMode = PreferenceHelper.COCKPIT_MODE_OBD2
-                    refreshModeButtons()
+                } else {
+                    // Unticking stops simulator immediately on Apply (and returns to Zero-Plug if no physical adapter is paired)
+                    prefs.obdSimulatorEnabled = false
+                    lastObdSnapshot = ObdSnapshot()
+                    obdManager.stop()
+                    if (prefs.obdDeviceAddress.isEmpty()) {
+                        selectedMode = PreferenceHelper.COCKPIT_MODE_ZERO_PLUG
+                    }
                 }
+                refreshModeButtons()
             }
         }
         container.addView(checkSim)
@@ -935,7 +1032,7 @@ class MainActivity : AppCompatActivity() {
         }
         container.addView(editCc)
 
-        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        val builder = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle("Cockpit Mode & OBD-II")
             .setView(container)
             .setPositiveButton("Apply") { _, _ ->
@@ -943,15 +1040,24 @@ class MainActivity : AppCompatActivity() {
                 prefs.accentColor = selectedAccentHex
                 applyAccentColor()
                 prefs.obdSimulatorEnabled = checkSim.isChecked
+                if (!checkSim.isChecked) {
+                    lastObdSnapshot = ObdSnapshot()
+                    obdManager.stop()
+                }
                 val cc = editCc.text.toString().toIntOrNull()?.coerceIn(400, 8000) ?: 1197
                 prefs.engineDisplacementCc = cc
                 applyVehicleCustomizations()
+                if (selectedMode == PreferenceHelper.COCKPIT_MODE_OBD2 &&
+                    prefs.obdDeviceAddress.isEmpty() && !prefs.obdSimulatorEnabled
+                ) {
+                    showObdPlugRequiredDialog()
+                }
             }
             .setNegativeButton("Cancel") { _, _ ->
                 prefs.accentColor = originalAccentHex
                 applyAccentColor()
             }
-            .show()
+        showStyledDarkDialog(builder)
     }
 
     private fun ensureBluetoothAndPickDevice(onPicked: () -> Unit) {
@@ -980,7 +1086,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val labels = devices.map { "${it.name ?: "Unknown"} (${it.address})" }.toTypedArray()
-        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        val builder = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle("Choose Paired OBD-II Adapter")
             .setItems(labels) { _, which ->
                 val chosen = devices[which]
@@ -990,7 +1096,7 @@ class MainActivity : AppCompatActivity() {
                 onPicked()
             }
             .setNegativeButton("Cancel", null)
-            .show()
+        showStyledDarkDialog(builder)
     }
 
     private fun showReadOnlyDtcDialog() {
@@ -1001,11 +1107,11 @@ class MainActivity : AppCompatActivity() {
             "Stored Fault Codes (Read-Only):\n\n" + dtcs.joinToString("\n") { "• $it" } +
                 "\n\nDashFlow only reads fault codes and never clears ECU diagnostics."
         }
-        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        val builder = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle("ECU Fault Codes (Read-Only)")
             .setMessage(body)
             .setPositiveButton("Close", null)
-            .show()
+        showStyledDarkDialog(builder)
     }
 
     private fun readHuBatteryVoltage(): Double? {
@@ -1062,6 +1168,7 @@ class MainActivity : AppCompatActivity() {
         val btnClearCustomImage = dialogView.findViewById<Button>(R.id.btnClearCustomImage)
         val checkShowSpeedometer = dialogView.findViewById<CheckBox>(R.id.checkShowSpeedometer)
         val checkSpeedMph = dialogView.findViewById<CheckBox>(R.id.checkSpeedMph)
+        val checkCockpitMode = dialogView.findViewById<CheckBox>(R.id.checkCockpitMode)
         val checkAutoDimming = dialogView.findViewById<CheckBox>(R.id.checkAutoDimming)
         val checkFloatingMute = dialogView.findViewById<CheckBox>(R.id.checkFloatingMute)
         val seekUiScale = dialogView.findViewById<SeekBar>(R.id.seekUiScale)
@@ -1074,6 +1181,7 @@ class MainActivity : AppCompatActivity() {
         var draftLabel = prefs.bootLaunchLabel
         var draftPhoto = prefs.customCarPath
         var selectedPreset = prefs.carPreset
+        var previousNonCockpitPreset = if (prefs.carPreset != PreferenceHelper.PRESET_COCKPIT) prefs.carPreset else prefs.lastCarPreset
         var selectedScale = prefs.carScale
         var selectedUiScale = prefs.uiScale.coerceIn(0.70f, 1.30f)
         var selectedAccent = prefs.accentColor
@@ -1165,6 +1273,7 @@ class MainActivity : AppCompatActivity() {
             sectionHeaders.forEach { it.setTextColor(accentColor) }
             checkShowSpeedometer.buttonTintList = accentStateList
             checkSpeedMph.buttonTintList = accentStateList
+            checkCockpitMode.buttonTintList = accentStateList
             checkAutoDimming.buttonTintList = accentStateList
             checkFloatingMute.buttonTintList = accentStateList
             seekUiScale.progressTintList = accentStateList
@@ -1231,6 +1340,17 @@ class MainActivity : AppCompatActivity() {
                 textCarVisualStatus.text = "Active visual: $label"
                 btnClearCustomImage.visibility = View.GONE
             }
+            checkCockpitMode.setOnCheckedChangeListener(null)
+            checkCockpitMode.isChecked = (selectedPreset == PreferenceHelper.PRESET_COCKPIT)
+            checkCockpitMode.setOnCheckedChangeListener { _, isChecked ->
+                selectedPreset = if (isChecked) {
+                    PreferenceHelper.PRESET_COCKPIT
+                } else {
+                    previousNonCockpitPreset.takeIf { it != PreferenceHelper.PRESET_COCKPIT }
+                        ?: PreferenceHelper.PRESET_HATCHBACK
+                }
+                updateVisualStatusUI()
+            }
             updateDialogSelectionsAndTheme()
         }
         updateVisualStatusUI()
@@ -1242,6 +1362,9 @@ class MainActivity : AppCompatActivity() {
                     typed.equals("Hatchback", true) || typed.equals("Swift", true) ||
                     typed.equals("Suzuki Swift", true)
                 if (autoName) carNames[presetKey]?.let { editVehicleName.setText(it) }
+                if (presetKey != PreferenceHelper.PRESET_COCKPIT) {
+                    previousNonCockpitPreset = presetKey
+                }
                 selectedPreset = presetKey
                 updateVisualStatusUI()
             }
