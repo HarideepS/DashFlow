@@ -104,6 +104,8 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="#040508"
+        android:clickable="true"
+        android:focusable="true"
         android:visibility="gone">
 
         <com.automotive.swiftlauncher.VirtualCockpitView
@@ -190,7 +192,7 @@
                 android:gravity="center"
                 android:paddingStart="12dp"
                 android:paddingEnd="12dp"
-                android:text="OBD-II: Setup"
+                android:text="ZERO-PLUG · GPS+G"
                 android:textColor="#CBD5E1"
                 android:textSize="11sp" />
 

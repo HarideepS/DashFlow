@@ -247,7 +247,7 @@ class PreferenceHelper(context: Context) {
         set(value) = prefs.edit().putInt(KEY_ENGINE_CC, value).apply()
 
     var cockpitCenterTripMode: Boolean
-        get() = prefs.getBoolean(KEY_COCKPIT_CENTER_TRIP, false)
+        get() = prefs.getBoolean(KEY_COCKPIT_CENTER_TRIP, true)
         set(value) = prefs.edit().putBoolean(KEY_COCKPIT_CENTER_TRIP, value).apply()
 
     private fun tilePkgKey(slot: Int): String = when (slot) {

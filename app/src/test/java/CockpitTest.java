@@ -109,9 +109,17 @@ public class CockpitTest {
         prefs.setCarPreset(PreferenceHelper.PRESET_COCKPIT);
         activity.applyVehicleCustomizations();
 
+        // Default center panel is Trip Stats and Zero-Plug activates when no OBD adapter is paired
+        assertTrue(prefs.getCockpitCenterTripMode());
         assertEquals(View.VISIBLE, cockpitContainer.getVisibility());
+        VirtualCockpitView cockpitView = activity.findViewById(R.id.virtualCockpitView);
+        assertTrue(cockpitView.getZeroPlugMode());
+        assertTrue(cockpitView.getShowTripInCenter());
 
-        // Verify telemetry rendering updates status, MIL badge, and stale/missing placeholders
+        TextView statusBtn = activity.findViewById(R.id.btnCockpitObdStatus);
+        assertEquals("ZERO-PLUG · GPS+G", statusBtn.getText().toString());
+
+        // Verify OBD/Simulator telemetry rendering updates status, MIL badge, and stale/missing placeholders
         long now = System.currentTimeMillis();
         ObdSnapshot liveSnap = new ObdSnapshot(
                 2450, now, 3100,
@@ -130,7 +138,6 @@ public class CockpitTest {
         );
         activity.renderCockpitTelemetry(ObdConnectionState.SIMULATOR, "SIMULATOR · DEMO", liveSnap);
 
-        TextView statusBtn = activity.findViewById(R.id.btnCockpitObdStatus);
         TextView milBtn = activity.findViewById(R.id.btnCockpitMil);
         TextView peakText = activity.findViewById(R.id.textCockpitPeak);
         assertEquals("SIMULATOR", statusBtn.getText().toString());

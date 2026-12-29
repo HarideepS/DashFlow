@@ -14,6 +14,10 @@ import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.location.Location
 import android.media.AudioManager
 import android.net.Uri
@@ -21,6 +25,7 @@ import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.KeyEvent
 import android.view.View
@@ -45,6 +50,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 class MainActivity : AppCompatActivity() {
 
@@ -60,6 +66,49 @@ class MainActivity : AppCompatActivity() {
     private var lastObdSnapshot = ObdSnapshot()
     private var lastObdState = ObdConnectionState.IDLE
     private var onBluetoothPermissionGranted: (() -> Unit)? = null
+
+    private var sensorManager: SensorManager? = null
+    private var gSensorRegistered = false
+    private var usingRawAccelFallback = false
+    private val gravityEst = floatArrayOf(0f, 0f, 9.81f)
+    private var smoothedGLoad = 0f
+    private var peakGLoad = 0f
+    private var zeroPlugStartMs = 0L
+    private var zeroPlugLastGpsMs = 0L
+    private var zeroPlugTripKm = 0.0
+    private var zeroPlugPeakSpeedKmh = 0
+
+    private val gLoadListener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent) {
+            val (ax, ay, az) = if (usingRawAccelFallback) {
+                val alpha = 0.8f
+                gravityEst[0] = alpha * gravityEst[0] + (1f - alpha) * event.values[0]
+                gravityEst[1] = alpha * gravityEst[1] + (1f - alpha) * event.values[1]
+                gravityEst[2] = alpha * gravityEst[2] + (1f - alpha) * event.values[2]
+                Triple(
+                    event.values[0] - gravityEst[0],
+                    event.values[1] - gravityEst[1],
+                    event.values[2] - gravityEst[2]
+                )
+            } else {
+                Triple(event.values[0], event.values[1], event.values[2])
+            }
+            val linearG = sqrt(ax * ax + ay * ay + az * az) / 9.80665f
+            val clamped = if (linearG < 0.03f) 0f else linearG.coerceIn(0f, 3.0f)
+            smoothedGLoad = smoothedGLoad * 0.72f + clamped * 0.28f
+            if (smoothedGLoad > peakGLoad) peakGLoad = smoothedGLoad
+
+            if (prefs.carPreset == PreferenceHelper.PRESET_COCKPIT &&
+                prefs.obdDeviceAddress.isEmpty() && !prefs.obdSimulatorEnabled
+            ) {
+                binding.virtualCockpitView.gLoad = smoothedGLoad
+                binding.virtualCockpitView.peakGLoad = peakGLoad
+                updateZeroPlugOverlayStats()
+            }
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+    }
 
     private var targetRebindKey: String? = null
     private var targetTileSlot: Int? = null
@@ -191,6 +240,7 @@ class MainActivity : AppCompatActivity() {
             lastKnownSpeedKmh = kmh
             runOnUiThread {
                 renderSpeedometer()
+                updateZeroPlugGps(kmh, loc)
                 if (loc != null && loc.hasBearing()) {
                     binding.virtualCockpitView.headingDegrees = loc.bearing
                     binding.textCockpitHeading.text = "▲ ${bearingToCompass(loc.bearing)}"
@@ -230,7 +280,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         mediaSessionHelper.start()
-        if (prefs.showSpeedometer && speedometerHelper.hasLocationPermission()) {
+        if ((prefs.showSpeedometer || prefs.carPreset == PreferenceHelper.PRESET_COCKPIT) &&
+            speedometerHelper.hasLocationPermission()
+        ) {
             speedometerHelper.start()
         }
         syncFloatingMuteOverlay(promptIfMissing = !prefs.floatingMutePrompted)
@@ -246,6 +298,7 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
         mediaSessionHelper.stop()
         speedometerHelper.stop()
+        stopGLoadSensor()
         obdManager.stop()
         try {
             unregisterReceiver(systemStateReceiver)
@@ -470,11 +523,29 @@ class MainActivity : AppCompatActivity() {
         binding.virtualCockpitView.speedUnitMph = prefs.speedUnitMph
         binding.virtualCockpitView.showTripInCenter = prefs.cockpitCenterTripMode
         binding.virtualCockpitView.huBatteryVoltage = readHuBatteryVoltage()
+        binding.virtualCockpitView.accentColor = try {
+            Color.parseColor(prefs.accentColor)
+        } catch (_: Exception) {
+            Color.parseColor(PreferenceHelper.DEFAULT_ACCENT_COLOR)
+        }
+
+        val hasObdTarget = prefs.obdDeviceAddress.isNotEmpty() || prefs.obdSimulatorEnabled
+        binding.virtualCockpitView.zeroPlugMode = !hasObdTarget
 
         if (isCockpit) {
-            obdManager.start()
+            startGLoadSensor()
+            if (speedometerHelper.hasLocationPermission()) {
+                speedometerHelper.start()
+            }
+            if (hasObdTarget) {
+                obdManager.start()
+            } else {
+                obdManager.stop()
+                renderZeroPlugTelemetry()
+            }
             return
         } else {
+            stopGLoadSensor()
             obdManager.stop()
         }
 
@@ -502,11 +573,88 @@ class MainActivity : AppCompatActivity() {
         binding.imageCar.setImageResource(resId)
     }
 
+    private fun startGLoadSensor() {
+        if (gSensorRegistered) return
+        if (zeroPlugStartMs == 0L) zeroPlugStartMs = SystemClock.elapsedRealtime()
+        val mgr = sensorManager ?: (getSystemService(Context.SENSOR_SERVICE) as? SensorManager)?.also {
+            sensorManager = it
+        } ?: return
+        val linear = mgr.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)
+        val sensor = if (linear != null) {
+            usingRawAccelFallback = false
+            linear
+        } else {
+            usingRawAccelFallback = true
+            mgr.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        } ?: return
+        gSensorRegistered = mgr.registerListener(gLoadListener, sensor, SensorManager.SENSOR_DELAY_UI)
+    }
+
+    private fun stopGLoadSensor() {
+        if (!gSensorRegistered) return
+        sensorManager?.unregisterListener(gLoadListener)
+        gSensorRegistered = false
+    }
+
+    private fun updateZeroPlugGps(kmh: Int?, loc: Location?) {
+        val nowMs = SystemClock.elapsedRealtime()
+        if (kmh != null && kmh > 0) {
+            if (kmh > zeroPlugPeakSpeedKmh) zeroPlugPeakSpeedKmh = kmh
+            if (zeroPlugLastGpsMs > 0L) {
+                val dtHours = (nowMs - zeroPlugLastGpsMs).coerceIn(0L, 5000L) / 3_600_000.0
+                if (kmh > 2) zeroPlugTripKm += kmh * dtHours
+            }
+            zeroPlugLastGpsMs = nowMs
+        } else {
+            zeroPlugLastGpsMs = 0L
+        }
+
+        if (prefs.carPreset == PreferenceHelper.PRESET_COCKPIT &&
+            prefs.obdDeviceAddress.isEmpty() && !prefs.obdSimulatorEnabled
+        ) {
+            binding.virtualCockpitView.gpsSpeedKmh = kmh
+            updateZeroPlugOverlayStats()
+        }
+    }
+
+    private fun updateZeroPlugOverlayStats() {
+        val elapsedSec = if (zeroPlugStartMs > 0L) {
+            ((SystemClock.elapsedRealtime() - zeroPlugStartMs) / 1000L).toInt().coerceAtLeast(0)
+        } else 0
+        binding.virtualCockpitView.zeroPlugTripKm = zeroPlugTripKm
+        binding.virtualCockpitView.zeroPlugElapsedSec = elapsedSec
+        binding.virtualCockpitView.zeroPlugPeakSpeedKmh = zeroPlugPeakSpeedKmh
+
+        binding.textCockpitTrip.text = if (prefs.speedUnitMph) {
+            String.format(Locale.US, "trip %.1f mi", zeroPlugTripKm * 0.621371)
+        } else {
+            String.format(Locale.US, "trip %.1f km", zeroPlugTripKm)
+        }
+        val peakSpdStr = if (zeroPlugPeakSpeedKmh > 0) {
+            if (prefs.speedUnitMph) "${(zeroPlugPeakSpeedKmh * 0.621371f).roundToInt()} mph" else "$zeroPlugPeakSpeedKmh km/h"
+        } else "--"
+        binding.textCockpitPeak.text = String.format(Locale.US, "peak %.2fG · %s", peakGLoad, peakSpdStr)
+    }
+
+    private fun renderZeroPlugTelemetry() {
+        binding.virtualCockpitView.zeroPlugMode = true
+        binding.virtualCockpitView.gpsSpeedKmh = lastKnownSpeedKmh
+        binding.virtualCockpitView.gLoad = smoothedGLoad
+        binding.virtualCockpitView.peakGLoad = peakGLoad
+        binding.virtualCockpitView.huBatteryVoltage = readHuBatteryVoltage()
+        binding.virtualCockpitView.updateTelemetry(ObdConnectionState.IDLE, ObdSnapshot())
+
+        binding.btnCockpitMil.visibility = View.GONE
+        binding.btnCockpitObdStatus.text = "ZERO-PLUG · GPS+G"
+        binding.btnCockpitObdStatus.setTextColor(Color.parseColor("#38BDF8"))
+        updateZeroPlugOverlayStats()
+    }
+
     private fun setupCockpitMode() {
         binding.virtualCockpitView.onCenterTapped = {
             prefs.cockpitCenterTripMode = !prefs.cockpitCenterTripMode
             binding.virtualCockpitView.showTripInCenter = prefs.cockpitCenterTripMode
-            val modeName = if (prefs.cockpitCenterTripMode) "ECU & Trip Telemetry" else "Compass & Navigation"
+            val modeName = if (prefs.cockpitCenterTripMode) "Trip & Telemetry Stats" else "Compass & Navigation"
             Toast.makeText(this, "Center view: $modeName", Toast.LENGTH_SHORT).show()
         }
 
@@ -632,15 +780,19 @@ class MainActivity : AppCompatActivity() {
         container.addView(editCc)
 
         AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("OBD-II & Cockpit Telemetry")
+            .setTitle("Cockpit Mode & OBD-II")
             .setView(container)
             .setPositiveButton("Apply") { _, _ ->
                 prefs.obdSimulatorEnabled = checkSim.isChecked
                 val cc = editCc.text.toString().toIntOrNull()?.coerceIn(400, 8000) ?: 1197
                 prefs.engineDisplacementCc = cc
-                if (prefs.carPreset == PreferenceHelper.PRESET_COCKPIT) {
-                    obdManager.start()
-                }
+                applyVehicleCustomizations()
+            }
+            .setNeutralButton("Use Zero-Plug (GPS+G)") { _, _ ->
+                prefs.obdSimulatorEnabled = false
+                prefs.obdDeviceAddress = ""
+                prefs.obdDeviceName = ""
+                applyVehicleCustomizations()
             }
             .setNegativeButton("Cancel", null)
             .show()

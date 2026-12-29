@@ -49,7 +49,49 @@ class VirtualCockpitView @JvmOverloads constructor(
             invalidate()
         }
 
-    var showTripInCenter: Boolean = false
+    var showTripInCenter: Boolean = true
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    var zeroPlugMode: Boolean = true
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    var gpsSpeedKmh: Int? = null
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    var gLoad: Float = 0f
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    var peakGLoad: Float = 0f
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    var zeroPlugTripKm: Double = 0.0
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    var zeroPlugElapsedSec: Int = 0
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    var zeroPlugPeakSpeedKmh: Int = 0
         set(value) {
             field = value
             invalidate()
@@ -65,7 +107,7 @@ class VirtualCockpitView @JvmOverloads constructor(
 
     private var snapshot = ObdSnapshot()
     private var connectionState = ObdConnectionState.IDLE
-    private var displayRpm = 0f
+    private var displayLeftVal = 0f
     private var displaySpeed = 0f
 
     private var cachedW = 0
@@ -109,6 +151,7 @@ class VirtualCockpitView @JvmOverloads constructor(
         '9' to floatArrayOf(4f,38f, 8f,42f, 25f,42f, 29f,37f, 29f,7f, 25f,2f, 7f,2f, 3f,7f, 3f,19f, 7f,24f, 29f,24f),
         'P' to floatArrayOf(4f,42f, 4f,2f, 25f,2f, 29f,7f, 29f,19f, 25f,24f, 4f,24f),
         'N' to floatArrayOf(4f,42f, 4f,2f, 28f,42f, 28f,2f),
+        '.' to floatArrayOf(13f,38f, 19f,38f, 19f,42f, 13f,42f, 13f,38f),
         '-' to floatArrayOf(5f,22f, 27f,22f)
     )
 
@@ -133,21 +176,27 @@ class VirtualCockpitView @JvmOverloads constructor(
         if (w <= 0f || h <= 0f) return
 
         val nowMs = System.currentTimeMillis()
-        val isLiveSource = connectionState == ObdConnectionState.CONNECTED ||
+        val isObdLive = connectionState == ObdConnectionState.CONNECTED ||
             connectionState == ObdConnectionState.SIMULATOR
+        val isZeroPlugActive = zeroPlugMode && !isObdLive
 
-        val freshRpm = if (isLiveSource && ObdProtocol.isFresh(snapshot.rpmTsMs, nowMs)) snapshot.rpm else null
-        val freshSpeedKmh = if (isLiveSource && ObdProtocol.isFresh(snapshot.speedTsMs, nowMs)) snapshot.ecuSpeedKmh else null
-        val targetRpm = (freshRpm ?: 0).toFloat()
+        val freshRpm = if (isObdLive && ObdProtocol.isFresh(snapshot.rpmTsMs, nowMs)) snapshot.rpm else null
+        val freshSpeedKmh = when {
+            isObdLive && ObdProtocol.isFresh(snapshot.speedTsMs, nowMs) -> snapshot.ecuSpeedKmh
+            isZeroPlugActive -> gpsSpeedKmh
+            else -> null
+        }
+        val targetLeftVal = if (isZeroPlugActive) gLoad.coerceIn(0f, 2.0f) else (freshRpm ?: 0).toFloat()
         val targetSpeed = (if (speedUnitMph && freshSpeedKmh != null) (freshSpeedKmh * 0.621371f) else (freshSpeedKmh ?: 0).toFloat())
 
         // Smooth needle interpolation
-        displayRpm += (targetRpm - displayRpm) * 0.35f
+        displayLeftVal += (targetLeftVal - displayLeftVal) * 0.35f
         displaySpeed += (targetSpeed - displaySpeed) * 0.35f
-        if (abs(targetRpm - displayRpm) < 8f) displayRpm = targetRpm
+        val leftSnapEps = if (isZeroPlugActive) 0.01f else 8f
+        if (abs(targetLeftVal - displayLeftVal) < leftSnapEps) displayLeftVal = targetLeftVal
         if (abs(targetSpeed - displaySpeed) < 0.4f) displaySpeed = targetSpeed
 
-        val dialRadius = min(h * 0.39f, w * 0.165f)
+        val dialRadius = min(h * 0.37f, w * 0.16f)
         val leftCx = w * 0.27f
         val rightCx = w * 0.73f
         val dialCy = h * 0.50f
@@ -189,55 +238,84 @@ class VirtualCockpitView @JvmOverloads constructor(
         // 2. Perspective Horizon Grid & Flowing Energy Ribbons
         drawPerspectiveGrid(canvas, w, h, centerX, dialCy)
 
-        // 3. Flanking Angled Telemetry Wings (Left: Coolant Temp, Right: Voltage + Source)
-        val freshCoolant = if (isLiveSource && ObdProtocol.isFresh(snapshot.coolantTsMs, nowMs)) snapshot.coolantTempC else null
-        drawCoolantWing(canvas, w, h, freshCoolant)
+        // 3. Flanking Angled Telemetry Wings (Left: Coolant Temp or Peak G, Right: Voltage + Source)
+        if (isZeroPlugActive) {
+            drawGLoadWing(canvas, w, h, peakGLoad)
+        } else {
+            val freshCoolant = if (isObdLive && ObdProtocol.isFresh(snapshot.coolantTsMs, nowMs)) snapshot.coolantTempC else null
+            drawCoolantWing(canvas, w, h, freshCoolant)
+        }
 
-        val freshObdVoltage = if (isLiveSource && ObdProtocol.isFresh(snapshot.voltageTsMs, nowMs)) snapshot.obdVoltage else null
+        val freshObdVoltage = if (isObdLive && ObdProtocol.isFresh(snapshot.voltageTsMs, nowMs)) snapshot.obdVoltage else null
         drawVoltageWing(canvas, w, h, freshObdVoltage, huBatteryVoltage)
 
-        // 4. Center Interactive Bridge (Compass + Faceted Arrow OR Live ECU/Trip Stats)
+        // 4. Center Interactive Bridge (Trip Stats by default, or Compass)
         centerHitRect.set(leftCx + dialRadius * 0.65f, dialCy - h * 0.28f, rightCx - dialRadius * 0.65f, dialCy + h * 0.28f)
         if (showTripInCenter) {
-            drawCenterTelemetry(canvas, centerX, dialCy, dialRadius, nowMs, isLiveSource)
+            drawCenterTelemetry(canvas, centerX, dialCy, dialRadius, nowMs, isObdLive, isZeroPlugActive)
         } else {
             drawCenterCompass(canvas, centerX, dialCy, dialRadius)
         }
 
-        // 5. Left Dial: RPM (0-80 x100, redline 6500-8000)
-        val gearText = when {
-            freshRpm == null || freshSpeedKmh == null -> "--"
-            freshSpeedKmh < 3 -> "P"
-            freshSpeedKmh < 26 -> "2"
-            freshSpeedKmh < 55 -> "3"
-            freshSpeedKmh < 92 -> "4"
-            else -> "5"
+        // 5. Left Dial: G-Load (Zero-Plug) OR RPM (OBD-II / Simulator)
+        if (isZeroPlugActive) {
+            val gCenter = String.format(java.util.Locale.US, "%.2f", gLoad.coerceIn(0f, 9.99f))
+            val gSub = String.format(java.util.Locale.US, "G-LOAD · PK %.2f", peakGLoad)
+            drawVirtualCockpitDial(
+                canvas = canvas,
+                cx = leftCx,
+                cy = dialCy,
+                radius = dialRadius,
+                coreShader = dialCoreShaderL,
+                value = displayLeftVal,
+                max = 2.0f,
+                majorSteps = 4,
+                minorPerMajor = 5,
+                labelStep = 0.5f,
+                redlineFrom = 1.2f,
+                centerText = gCenter,
+                centerSub = gSub
+            )
+        } else {
+            val gearText = when {
+                freshRpm == null || freshSpeedKmh == null -> "--"
+                freshSpeedKmh < 3 -> "P"
+                freshSpeedKmh < 26 -> "2"
+                freshSpeedKmh < 55 -> "3"
+                freshSpeedKmh < 92 -> "4"
+                else -> "5"
+            }
+            val rpmSub = if (freshRpm != null) "$freshRpm RPM" else "-- RPM"
+            drawVirtualCockpitDial(
+                canvas = canvas,
+                cx = leftCx,
+                cy = dialCy,
+                radius = dialRadius,
+                coreShader = dialCoreShaderL,
+                value = displayLeftVal,
+                max = 8000f,
+                majorSteps = 8,
+                minorPerMajor = 5,
+                labelStep = 10f,
+                redlineFrom = 6500f,
+                centerText = gearText,
+                centerSub = rpmSub
+            )
         }
-        val rpmSub = if (freshRpm != null) "$freshRpm RPM" else "-- RPM"
-        drawVirtualCockpitDial(
-            canvas = canvas,
-            cx = leftCx,
-            cy = dialCy,
-            radius = dialRadius,
-            coreShader = dialCoreShaderL,
-            value = displayRpm,
-            max = 8000f,
-            majorSteps = 8,
-            minorPerMajor = 5,
-            labelStep = 10,
-            redlineFrom = 6500f,
-            centerText = gearText,
-            centerSub = rpmSub
-        )
 
-        // 6. Right Dial: ECU Speed (0-260 km/h or 0-160 mph)
+        // 6. Right Dial: ECU or GPS Speed (0-260 km/h or 0-160 mph)
         val maxSpeed = if (speedUnitMph) 160f else 260f
         val speedSteps = if (speedUnitMph) 8 else 13
-        val speedLabelStep = 20
+        val speedLabelStep = 20f
         val speedCenterText = if (freshSpeedKmh != null) {
             (if (speedUnitMph) (freshSpeedKmh * 0.621371f).roundToInt() else freshSpeedKmh).toString()
         } else {
             "--"
+        }
+        val speedSub = when {
+            isZeroPlugActive -> if (speedUnitMph) "mph · GPS" else "km/h · GPS"
+            speedUnitMph -> "mph"
+            else -> "km/h"
         }
         drawVirtualCockpitDial(
             canvas = canvas,
@@ -252,11 +330,11 @@ class VirtualCockpitView @JvmOverloads constructor(
             labelStep = speedLabelStep,
             redlineFrom = null,
             centerText = speedCenterText,
-            centerSub = if (speedUnitMph) "mph" else "km/h"
+            centerSub = speedSub
         )
 
         // Continue smooth animation if needle is still settling
-        if (abs(targetRpm - displayRpm) > 8f || abs(targetSpeed - displaySpeed) > 0.4f) {
+        if (abs(targetLeftVal - displayLeftVal) > leftSnapEps || abs(targetSpeed - displaySpeed) > 0.4f) {
             postInvalidateOnAnimation()
         }
     }
@@ -306,7 +384,7 @@ class VirtualCockpitView @JvmOverloads constructor(
         max: Float,
         majorSteps: Int,
         minorPerMajor: Int,
-        labelStep: Int,
+        labelStep: Float,
         redlineFrom: Float?,
         centerText: String,
         centerSub: String
@@ -403,7 +481,13 @@ class VirtualCockpitView @JvmOverloads constructor(
                 canvas.save()
                 canvas.translate(nx, ny)
                 canvas.rotate(rot)
-                canvas.drawText(((i / minorPerMajor) * labelStep).toString(), 0f, textPaint.textSize * 0.35f, textPaint)
+                val majorIdx = i / minorPerMajor
+                val labelStr = if (labelStep < 1f) {
+                    String.format(java.util.Locale.US, "%.1f", majorIdx * labelStep)
+                } else {
+                    (majorIdx * labelStep.toInt()).toString()
+                }
+                canvas.drawText(labelStr, 0f, textPaint.textSize * 0.35f, textPaint)
                 canvas.restore()
             }
         }
@@ -553,13 +637,51 @@ class VirtualCockpitView @JvmOverloads constructor(
         cy: Float,
         dialRadius: Float,
         nowMs: Long,
-        isLiveSource: Boolean
+        isObdLive: Boolean,
+        isZeroPlugActive: Boolean
     ) {
-        val freshLoad = if (isLiveSource && ObdProtocol.isFresh(snapshot.loadTsMs, nowMs)) snapshot.engineLoadPct else null
-        val freshThrottle = if (isLiveSource && ObdProtocol.isFresh(snapshot.throttleTsMs, nowMs)) snapshot.throttlePct else null
-        val freshIat = if (isLiveSource && ObdProtocol.isFresh(snapshot.iatTsMs, nowMs)) snapshot.intakeAirTempC else null
-        val freshRuntime = if (isLiveSource && ObdProtocol.isFresh(snapshot.runtimeTsMs, nowMs)) snapshot.runtimeSec else null
-        val freshSpeed = if (isLiveSource && ObdProtocol.isFresh(snapshot.speedTsMs, nowMs)) snapshot.ecuSpeedKmh else null
+        if (isZeroPlugActive) {
+            textPaint.textAlign = Paint.Align.CENTER
+            textPaint.textSize = dialRadius * 0.08f
+            textPaint.color = accentColor
+            canvas.drawText("TRIP STATS · GPS + G-LOAD", cx, cy - dialRadius * 0.42f, textPaint)
+
+            val distStr = if (speedUnitMph) {
+                String.format(java.util.Locale.US, "%.1f mi", zeroPlugTripKm * 0.621371)
+            } else {
+                String.format(java.util.Locale.US, "%.1f km", zeroPlugTripKm)
+            }
+            val avgKmh = if (zeroPlugElapsedSec > 10) {
+                ((zeroPlugTripKm / (zeroPlugElapsedSec / 3600.0)).toFloat()).roundToInt()
+            } else 0
+            val avgStr = if (speedUnitMph) {
+                "${(avgKmh * 0.621371f).roundToInt()} mph"
+            } else {
+                "$avgKmh km/h"
+            }
+
+            textPaint.textSize = dialRadius * 0.145f
+            textPaint.color = Color.WHITE
+            canvas.drawText("$distStr  ·  AVG $avgStr", cx, cy - dialRadius * 0.22f, textPaint)
+
+            textPaint.textSize = dialRadius * 0.095f
+            textPaint.color = Color.parseColor("#CBD5E1")
+            val peakSpdStr = if (zeroPlugPeakSpeedKmh > 0) {
+                if (speedUnitMph) "${(zeroPlugPeakSpeedKmh * 0.621371f).roundToInt()} mph" else "$zeroPlugPeakSpeedKmh km/h"
+            } else "--"
+            val peakGStr = String.format(java.util.Locale.US, "%.2fG", peakGLoad)
+            canvas.drawText("PEAK $peakGStr   ·   MAX $peakSpdStr", cx, cy + dialRadius * 0.04f, textPaint)
+
+            val runStr = ObdProtocol.formatRuntime(zeroPlugElapsedSec)
+            canvas.drawText("DRIVE  $runStr", cx, cy + dialRadius * 0.24f, textPaint)
+            return
+        }
+
+        val freshLoad = if (isObdLive && ObdProtocol.isFresh(snapshot.loadTsMs, nowMs)) snapshot.engineLoadPct else null
+        val freshThrottle = if (isObdLive && ObdProtocol.isFresh(snapshot.throttleTsMs, nowMs)) snapshot.throttlePct else null
+        val freshIat = if (isObdLive && ObdProtocol.isFresh(snapshot.iatTsMs, nowMs)) snapshot.intakeAirTempC else null
+        val freshRuntime = if (isObdLive && ObdProtocol.isFresh(snapshot.runtimeTsMs, nowMs)) snapshot.runtimeSec else null
+        val freshSpeed = if (isObdLive && ObdProtocol.isFresh(snapshot.speedTsMs, nowMs)) snapshot.ecuSpeedKmh else null
 
         val unitLbl = if (speedUnitMph) "MPG" else "km/L"
         val liveFuel = if (freshSpeed != null && snapshot.liveKmPerL != null) {
@@ -594,6 +716,45 @@ class VirtualCockpitView @JvmOverloads constructor(
         val iatStr = freshIat?.let { "$it°C" } ?: "--"
         val runStr = freshRuntime?.let { ObdProtocol.formatRuntime(it) } ?: "--:--:--"
         canvas.drawText("IAT $iatStr   ·   $runStr", cx, cy + dialRadius * 0.22f, textPaint)
+    }
+
+    private fun drawGLoadWing(canvas: Canvas, w: Float, h: Float, peakG: Float) {
+        val xOut = w * 0.022f
+        val xIn = w * 0.088f
+        val topOut = h * 0.24f
+        val topIn = h * 0.195f
+        val botIn = h * 0.805f
+        val botOut = h * 0.76f
+
+        workPath.reset()
+        workPath.moveTo(xOut, topOut); workPath.lineTo(xIn, topIn)
+        workPath.lineTo(xIn, botIn); workPath.lineTo(xOut, botOut); workPath.close()
+
+        fillPaint.color = Color.argb(210, 9, 13, 21)
+        canvas.drawPath(workPath, fillPaint)
+        linePaint.strokeWidth = 1.2f
+        linePaint.color = Color.argb(115, 148, 163, 184)
+        canvas.drawPath(workPath, linePaint)
+
+        val pct = (peakG / 1.5f).coerceIn(0f, 1f)
+        drawWingSegments(canvas, xOut + w * 0.014f, h * 0.30f, h * 0.70f, w * 0.008f, pct, isLeft = true)
+
+        val lblX = xOut + w * 0.044f
+        textPaint.textAlign = Paint.Align.CENTER
+        textPaint.textSize = h * 0.026f
+        textPaint.color = Color.parseColor("#EF4444")
+        canvas.drawText("1.5G", lblX, h * 0.32f, textPaint)
+
+        textPaint.color = if (peakG >= 1.0f) Color.parseColor("#FBBF24") else Color.parseColor("#E2E8F0")
+        canvas.drawText(String.format(java.util.Locale.US, "%.2fG", peakG), lblX, h * 0.50f, textPaint)
+
+        textPaint.textSize = h * 0.022f
+        textPaint.color = accentColor
+        canvas.drawText("PEAK G", lblX, h * 0.56f, textPaint)
+
+        textPaint.textSize = h * 0.026f
+        textPaint.color = Color.parseColor("#94A3B8")
+        canvas.drawText("0.0", lblX, h * 0.70f, textPaint)
     }
 
     private fun drawCoolantWing(canvas: Canvas, w: Float, h: Float, coolantC: Int?) {
