@@ -123,9 +123,9 @@ class MainActivity : AppCompatActivity() {
 
     // Activity Result Launcher for GPS speedometer location permission
     private val locationPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
+        ActivityResultContracts.RequestMultiplePermissions()
     ) { granted ->
-        if (granted) {
+        if (granted[Manifest.permission.ACCESS_FINE_LOCATION] == true) {
             speedometerHelper.start()
             Toast.makeText(this, "GPS Speedometer active", Toast.LENGTH_SHORT).show()
         } else {
@@ -140,6 +140,77 @@ class MainActivity : AppCompatActivity() {
                 "android.media.VOLUME_CHANGED_ACTION" -> updateVolumeState()
             }
         }
+    }
+
+    private var mapPage = false
+    private var mapBrowser: android.webkit.WebView? = null
+    private var swipeX = 0f
+    private var swipeY = 0f
+    private var pageGesture = false
+
+    private fun showMapPage(show: Boolean) {
+        mapPage = show
+        binding.guidelineCenter.setGuidelinePercent(if (show) 0.38f else 0.58f)
+        val cards = if (show) View.GONE else View.VISIBLE
+        binding.rowTopCards.visibility = cards
+        binding.rowBottomCards.visibility = cards
+        binding.pageSelector.text = if (show) "Apps   ‹    MAP" else "APPS    ›   Map"
+        if (show) {
+            val browser = mapBrowser ?: android.webkit.WebView(this).also {
+                it.settings.javaScriptEnabled = true
+                it.settings.blockNetworkLoads = true
+                binding.rightPanelContainer.addView(it, android.widget.LinearLayout.LayoutParams(-1, -1))
+                it.loadUrl("file:///android_asset/offline/index.html")
+                mapBrowser = it
+            }
+            browser.visibility = View.VISIBLE
+            browser.onResume()
+            if (speedometerHelper.hasLocationPermission()) speedometerHelper.start()
+            else locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
+        } else {
+            mapBrowser?.let {
+                it.evaluateJavascript("window.pauseDrive && pauseDrive()", null)
+                it.onPause()
+                it.visibility = View.GONE
+            }
+            if (!prefs.showSpeedometer) speedometerHelper.stop()
+        }
+    }
+
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        if (!::binding.isInitialized) return super.dispatchTouchEvent(event)
+        if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+            val area = if (mapPage) binding.pageSelector else binding.rightPanelContainer
+            val bounds = android.graphics.Rect()
+            area.getGlobalVisibleRect(bounds)
+            pageGesture = bounds.contains(event.rawX.toInt(), event.rawY.toInt())
+            swipeX = event.rawX
+            swipeY = event.rawY
+        }
+        if (pageGesture && event.actionMasked == android.view.MotionEvent.ACTION_MOVE) {
+            val dx = event.rawX - swipeX
+            val threshold = 42 * resources.displayMetrics.density
+            if ((if (mapPage) dx > threshold else dx < -threshold) &&
+                kotlin.math.abs(dx) > 2 * kotlin.math.abs(event.rawY - swipeY)) {
+                val cancel = android.view.MotionEvent.obtain(event)
+                cancel.action = android.view.MotionEvent.ACTION_CANCEL
+                super.dispatchTouchEvent(cancel)
+                cancel.recycle()
+                pageGesture = false
+                showMapPage(!mapPage)
+                return true
+            }
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
+    override fun onDestroy() {
+        mapBrowser?.let {
+            binding.rightPanelContainer.removeView(it)
+            it.destroy()
+        }
+        mapBrowser = null
+        super.onDestroy()
     }
 
     override fun attachBaseContext(newBase: Context) {
@@ -168,7 +239,9 @@ class MainActivity : AppCompatActivity() {
         mediaSessionHelper = MediaSessionHelper(this) { state ->
             runOnUiThread { renderMediaState(state) }
         }
-        speedometerHelper = SpeedometerHelper(this) { kmh, _ ->
+        speedometerHelper = SpeedometerHelper(this) { kmh, fix ->
+            if (mapPage) mapBrowser?.evaluateJavascript(if (fix == null) "window.gpsLost && gpsLost()" else
+                "window.gpsFix && gpsFix(${fix.latitude},${fix.longitude})", null)
             lastKnownSpeedKmh = kmh
             runOnUiThread { renderSpeedometer() }
         }
@@ -181,6 +254,7 @@ class MainActivity : AppCompatActivity() {
         setupClockAndDate()
         setupTelemetryAndMedia()
         setupVehicleDisplay()
+        binding.pageSelector.setOnClickListener { showMapPage(!mapPage) }
         setupCards()
         setupToggles()
         loadWeather()
@@ -188,6 +262,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (mapPage) mapBrowser?.onResume()
         hideSystemUI()
         updateWifiState()
         updateVolumeState()
@@ -201,7 +276,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         mediaSessionHelper.start()
-        if (prefs.showSpeedometer && speedometerHelper.hasLocationPermission()) {
+        if ((mapPage || prefs.showSpeedometer) && speedometerHelper.hasLocationPermission()) {
             speedometerHelper.start()
         }
         syncFloatingMuteOverlay(promptIfMissing = !prefs.floatingMutePrompted)
@@ -214,6 +289,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        mapBrowser?.evaluateJavascript("window.pauseDrive && pauseDrive()", null)
+        mapBrowser?.onPause()
         super.onPause()
         mediaSessionHelper.stop()
         speedometerHelper.stop()
@@ -262,7 +339,7 @@ class MainActivity : AppCompatActivity() {
     private fun setupTelemetryAndMedia() {
         binding.speedometerContainer.setOnClickListener {
             if (!speedometerHelper.hasLocationPermission()) {
-                locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+                locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
             } else {
                 prefs.speedUnitMph = !prefs.speedUnitMph
                 renderSpeedometer()
@@ -812,7 +889,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             if (prefs.showSpeedometer && !speedometerHelper.hasLocationPermission()) {
-                locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+                locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
             } else if (prefs.showSpeedometer) {
                 speedometerHelper.start()
             } else {

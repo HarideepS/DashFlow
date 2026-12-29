@@ -30,12 +30,16 @@ class SpeedometerHelper(
     private val locationListener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
             val age = ((android.os.SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos) / 1000000L).coerceAtLeast(0L)
-            if (!location.hasSpeed() || !location.speed.isFinite() || age >= 5000L) {
+            if (age >= 5000L) {
                 invalidate()
                 return
             }
             handler.removeCallbacks(expired)
             handler.postDelayed(expired, 5000L - age)
+            if (!location.hasSpeed() || !location.speed.isFinite()) {
+                onSpeedUpdate(-1, location)
+                return
+            }
             val kmh = location.speed * 3.6f
             // Filter minor stationary GPS drift under 2 km/h
             val cleanKmh = if (kmh < 2.0f) 0 else kmh.roundToInt()

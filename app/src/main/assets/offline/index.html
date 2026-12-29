@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src file:; style-src 'unsafe-inline'">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101d2a;color:#f1f6f9;font:15px Roboto,sans-serif;display:flex;flex-direction:column;height:100vh}
+header,footer{background:#142432;padding:7px 12px}small{color:#9ac8be}strong{display:block;font-size:18px;margin-top:3px}
+main{position:relative;flex:1;min-height:0}canvas{width:100%;height:100%;display:block}aside{position:absolute;bottom:2px;left:4px;background:#10202bed;font-size:10px;padding:2px}
+footer{display:flex;align-items:center;gap:6px}button{background:#284455;color:white;border:0;border-radius:7px;min-height:38px;padding:0 12px}button:focus{outline:2px solid #68e3c3}#status{margin-left:auto;font-size:12px}
+</style></head><body><header><small>UPPAL · OFFLINE</small><strong id="instruction"></strong></header>
+<main><canvas></canvas><aside>© OpenStreetMap contributors · ODbL</aside></main>
+<footer><button id="preview">Preview drive</button><button id="pick">Set end</button><button id="live">Use GPS</button><span id="status" aria-live="polite"></span></footer>
+<script src="uppal.js"></script><script src="graph.js"></script><script src="drive.js"></script><script src="router.js"></script></body></html>
