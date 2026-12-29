@@ -40,6 +40,8 @@ data class ObdSnapshot(
     val liveKmPerL: Double? = null,
     val tripAvgKmPerL: Double? = null,
     val fuelEstimateMethod: String = "",
+    val reportedGear: String? = null,
+    val gearTsMs: Long = 0L,
     val tripDistanceKm: Double = 0.0,
     val peakSpeedKmh: Int = 0
 )

@@ -167,6 +167,24 @@ class VirtualCockpitView @JvmOverloads constructor(
         '-' to floatArrayOf(5f,22f, 27f,22f)
     )
 
+    fun resolvedLeftDialDisplay(nowMs: Long = System.currentTimeMillis()): Pair<String, String> {
+        val isObdLive = connectionState == ObdConnectionState.CONNECTED ||
+            connectionState == ObdConnectionState.SIMULATOR
+        val isZeroPlugActive = zeroPlugMode && !isObdLive
+        if (isZeroPlugActive) {
+            return String.format(java.util.Locale.US, "%.2f", gLoad.coerceIn(0f, 9.99f)) to "G-LOAD"
+        }
+        val freshRpm = if (isObdLive && ObdProtocol.isFresh(snapshot.rpmTsMs, nowMs)) snapshot.rpm else null
+        val freshGear = if (isObdLive && ObdProtocol.isFresh(snapshot.gearTsMs, nowMs)) {
+            snapshot.reportedGear?.takeIf { it.isNotBlank() }
+        } else {
+            null
+        }
+        val center = freshRpm?.toString() ?: "--"
+        val sub = if (freshGear != null) "RPM · $freshGear" else "RPM"
+        return center to sub
+    }
+
     fun updateTelemetry(state: ObdConnectionState, newSnapshot: ObdSnapshot) {
         connectionState = state
         snapshot = newSnapshot
@@ -288,15 +306,7 @@ class VirtualCockpitView @JvmOverloads constructor(
                 centerSub = "G-LOAD"
             )
         } else {
-            val gearText = when {
-                freshRpm == null || freshSpeedKmh == null -> "--"
-                freshSpeedKmh < 3 -> "P"
-                freshSpeedKmh < 26 -> "2"
-                freshSpeedKmh < 55 -> "3"
-                freshSpeedKmh < 92 -> "4"
-                else -> "5"
-            }
-            val rpmSub = if (freshRpm != null) "$freshRpm RPM" else "-- RPM"
+            val (rpmCenterText, rpmSub) = resolvedLeftDialDisplay(nowMs)
             drawVirtualCockpitDial(
                 canvas = canvas,
                 cx = leftCx,
@@ -309,7 +319,7 @@ class VirtualCockpitView @JvmOverloads constructor(
                 minorPerMajor = 5,
                 labelStep = 10f,
                 redlineFrom = 6500f,
-                centerText = gearText,
+                centerText = rpmCenterText,
                 centerSub = rpmSub
             )
         }

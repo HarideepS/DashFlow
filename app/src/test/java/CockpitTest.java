@@ -140,8 +140,56 @@ public class CockpitTest {
                 612, now,
                 true, 1, Collections.singletonList("P0420"), now,
                 16.4, 15.2, "EST · MAF",
+                null, 0L,
                 4.2, 74
         );
+        activity.renderCockpitTelemetry(ObdConnectionState.SIMULATOR, "SIMULATOR · DEMO", liveSnap);
+
+        // Stopped in Drive (speed=0, rpm=820, no reported gear) must show live RPM ("820"), never guess "P"
+        ObdSnapshot stoppedSnap = new ObdSnapshot(
+                820, now, 3100,
+                0, now,
+                91, now,
+                34, now,
+                12, now,
+                25, now,
+                2.1, now,
+                null, 0L,
+                14.1, now,
+                620, now,
+                false, 0, Collections.emptyList(), now,
+                null, 15.2, "EST · MAF",
+                null, 0L,
+                4.2, 74
+        );
+        cockpitView.updateTelemetry(ObdConnectionState.CONNECTED, stoppedSnap);
+        Pair<String, String> stoppedDial = cockpitView.resolvedLeftDialDisplay(now);
+        assertEquals("820", stoppedDial.getFirst());
+        assertEquals("RPM", stoppedDial.getSecond());
+
+        // When ECU explicitly reports a gear, show it in the subtitle alongside RPM
+        ObdSnapshot gearSnap = new ObdSnapshot(
+                2100, now, 3100,
+                45, now,
+                91, now,
+                34, now,
+                28, now,
+                41, now,
+                4.8, now,
+                null, 0L,
+                14.1, now,
+                630, now,
+                false, 0, Collections.emptyList(), now,
+                16.4, 15.2, "EST · MAF",
+                "D3", now,
+                4.5, 74
+        );
+        cockpitView.updateTelemetry(ObdConnectionState.CONNECTED, gearSnap);
+        Pair<String, String> gearDial = cockpitView.resolvedLeftDialDisplay(now);
+        assertEquals("2100", gearDial.getFirst());
+        assertEquals("RPM · D3", gearDial.getSecond());
+
+        // Restore liveSnap state for UI assertions below
         activity.renderCockpitTelemetry(ObdConnectionState.SIMULATOR, "SIMULATOR · DEMO", liveSnap);
 
         TextView milBtn = activity.findViewById(R.id.btnCockpitMil);
