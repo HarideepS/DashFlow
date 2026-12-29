@@ -109,8 +109,7 @@ class MainActivity : AppCompatActivity() {
                     store.edit().putString("navigation_package",selectedPkg)
                         .putString("navigation_label",selectedLabel ?: selectedPkg)
                         .apply()
-                    refreshNavigationLabel()
-                    launchNavigationApp()
+                    showPage(true)
                 } else if (targetRebindKey == PreferenceHelper.KEY_BOOT_LAUNCH_PKG) {
                     targetRebindKey = null
                     bootPicked?.invoke(selectedPkg, selectedLabel ?: selectedPkg)
@@ -149,12 +148,26 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun launchNavigationApp() {
-        val pkg = store.getString("navigation_package",null)
-        val intent = pkg?.let { packageManager.getLaunchIntentForPackage(it) }
-        if(intent == null) { openAppPicker("navigation_package");return }
-        try { startActivity(intent) }
-        catch (_: android.content.ActivityNotFoundException) { openAppPicker("navigation_package") }
+    private var mediaState = MediaUiState()
+    private var navigationPage = false
+    private lateinit var navWidget: NavigationWidget
+
+    private fun showPage(navigation: Boolean) {
+        navigationPage = navigation
+        renderMediaState(mediaState)
+        binding.guidelineCenter.setGuidelinePercent(if(navigation) 0.38f else 0.58f)
+        binding.rowTopCards.visibility = if(navigation) View.GONE else View.VISIBLE
+        binding.rowBottomCards.visibility = binding.rowTopCards.visibility
+        binding.navigationPane.visibility = if(navigation) View.VISIBLE else View.GONE
+        binding.navDot.alpha = if(navigation) 1f else 0.35f
+        binding.appsDot.alpha = if(navigation) 0.35f else 1f
+        binding.navDot.setTextColor(Color.WHITE)
+        binding.appsDot.setTextColor(Color.WHITE)
+        binding.navDot.isSelected = navigation
+        binding.appsDot.isSelected = !navigation
+        if(navigation)navWidget.show(binding.navigationPane,store.getString("navigation_package",null),
+            store.getString("navigation_label","Navigation") ?: "Navigation")
+        else navWidget.hide()
     }
 
     private var swipeX = 0f
@@ -174,14 +187,14 @@ class MainActivity : AppCompatActivity() {
         if (pageGesture && event.actionMasked == android.view.MotionEvent.ACTION_MOVE) {
             val dx = event.rawX - swipeX
             val threshold = 42 * resources.displayMetrics.density
-            if (dx < -threshold &&
+            if ((if(navigationPage) dx > threshold else dx < -threshold) &&
                 kotlin.math.abs(dx) > 2 * kotlin.math.abs(event.rawY - swipeY)) {
                 val cancel = android.view.MotionEvent.obtain(event)
                 cancel.action = android.view.MotionEvent.ACTION_CANCEL
                 super.dispatchTouchEvent(cancel)
                 cancel.recycle()
                 pageGesture = false
-                launchNavigationApp()
+                showPage(!navigationPage)
                 return true
             }
         }
@@ -190,11 +203,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        outState.putBoolean("navigationPage",navigationPage)
+        navWidget.save(outState)
         outState.putBoolean("pickingNavigation", targetRebindKey == "navigation_package")
-    }
-
-    private fun refreshNavigationLabel() {
-        binding.pageSelector.text = store.getString("navigation_label", null) ?: "Choose navigation app"
     }
 
     override fun attachBaseContext(newBase: Context) {
@@ -237,9 +248,11 @@ class MainActivity : AppCompatActivity() {
         setupClockAndDate()
         setupTelemetryAndMedia()
         setupVehicleDisplay()
-        binding.pageSelector.setOnClickListener { launchNavigationApp() }
-        binding.navOptions.setOnClickListener { openAppPicker("navigation_package") }
-        refreshNavigationLabel()
+        navWidget = NavigationWidget(this,savedInstanceState) { openAppPicker("navigation_package") }
+        binding.appsDot.setOnClickListener { showPage(false) }
+        binding.navDot.setOnClickListener { showPage(true) }
+        binding.navDot.setOnLongClickListener { openAppPicker("navigation_package"); true }
+        showPage(savedInstanceState?.getBoolean("navigationPage") == true)
         setupCards()
         setupToggles()
         loadWeather()
@@ -247,6 +260,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        navWidget.start()
         hideSystemUI()
         updateWifiState()
         updateVolumeState()
@@ -274,6 +288,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        navWidget.stop()
         mediaSessionHelper.stop()
         speedometerHelper.stop()
         try {
@@ -426,8 +441,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderMediaState(state: MediaUiState) {
+        mediaState = state
         if (!state.hasActiveSession) {
-            binding.mediaControllerBar.visibility = View.GONE
+            binding.mediaControllerBar.visibility = if(navigationPage) View.VISIBLE else View.GONE
+            binding.textMediaTitle.text = "Media"
+            binding.textMediaArtist.visibility = View.GONE
+            binding.btnMediaPlayPause.setImageResource(R.drawable.ic_media_play)
             return
         }
         binding.mediaControllerBar.visibility = View.VISIBLE

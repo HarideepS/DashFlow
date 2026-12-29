@@ -32,6 +32,19 @@ public class ContourTest {
         a=Robolectric.buildActivity(MainActivity.class).setup().get();
     }
     private String label(int id){return ((TextView)a.findViewById(id)).getText().toString();}
+    @Test public void navigationPageKeepsControlsAndSwitchesBack() {
+        a.findViewById(R.id.navDot).performClick();
+        assertEquals(View.VISIBLE, a.findViewById(R.id.navigationPane).getVisibility());
+        assertEquals(View.VISIBLE, a.findViewById(R.id.mediaControllerBar).getVisibility());
+        assertEquals(View.GONE, a.findViewById(R.id.rowTopCards).getVisibility());
+        assertEquals(View.VISIBLE, a.findViewById(R.id.togglesContainer).getVisibility());
+        androidx.constraintlayout.widget.ConstraintLayout.LayoutParams params =
+            (androidx.constraintlayout.widget.ConstraintLayout.LayoutParams) a.findViewById(R.id.guidelineCenter).getLayoutParams();
+        assertEquals(0.38f, params.guidePercent, 0.001f);
+        a.findViewById(R.id.appsDot).performClick();
+        assertEquals(View.GONE, a.findViewById(R.id.navigationPane).getVisibility());
+        assertEquals(View.VISIBLE, a.findViewById(R.id.rowTopCards).getVisibility());
+    }
     @Test public void speedExpires(){
         SpeedometerHelper helper=ReflectionHelpers.getField(a,"speedometerHelper");
         LocationListener listener=ReflectionHelpers.getField(helper,"locationListener");
