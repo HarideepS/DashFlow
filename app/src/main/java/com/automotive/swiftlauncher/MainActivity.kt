@@ -108,8 +108,8 @@ class MainActivity : AppCompatActivity() {
                     targetRebindKey=null
                     store.edit().putString("navigation_package",selectedPkg)
                         .putString("navigation_label",selectedLabel ?: selectedPkg)
-                        .putString("navigation_choice","app").apply()
-                    if(mapPage)showMapPage(false)
+                        .apply()
+                    refreshNavigationLabel()
                     launchNavigationApp()
                 } else if (targetRebindKey == PreferenceHelper.KEY_BOOT_LAUNCH_PKG) {
                     targetRebindKey = null
@@ -149,17 +149,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private val areaDownloader by lazy { AreaDownloader(this) }
-    private val localMapUrl = "https://appassets.androidplatform.net/offline/index.html"
-
-    private fun enterNavigation() {
-        when(store.getString("navigation_choice","")) {
-            "pane" -> showMapPage(true)
-            "app" -> launchNavigationApp()
-            else -> navigationOptions()
-        }
-    }
-
     private fun launchNavigationApp() {
         val pkg = store.getString("navigation_package",null)
         val intent = pkg?.let { packageManager.getLaunchIntentForPackage(it) }
@@ -168,89 +157,14 @@ class MainActivity : AppCompatActivity() {
         catch (_: android.content.ActivityNotFoundException) { openAppPicker("navigation_package") }
     }
 
-    private fun navigationOptions() {
-        val preferred = store.getString("navigation_label",null)
-        val options = mutableListOf<String>()
-        if(preferred != null) options.add("Open $preferred · full screen")
-        options.add("Choose navigation app…")
-        options.add("Open DashFlow map · 60% pane")
-        options.add("Download an offline area…")
-        AlertDialog.Builder(this).setTitle("Navigation").setItems(options.toTypedArray()) { _,position ->
-            when(options[position]) {
-                "Choose navigation app…" -> openAppPicker("navigation_package")
-                "Download an offline area…" -> areaDownloader.choose(speedometerHelper.getLastKnownLocation()) {
-                    store.edit().putString("navigation_choice","pane").apply()
-                    if(mapBrowser != null) mapBrowser?.loadUrl(localMapUrl)
-                    showMapPage(true)
-                }
-                "Open DashFlow map · 60% pane" -> {
-                    store.edit().putString("navigation_choice","pane").apply()
-                    showMapPage(true)
-                }
-                else -> {
-                    store.edit().putString("navigation_choice","app").apply()
-                    if(mapPage)showMapPage(false)
-                    launchNavigationApp()
-                }
-            }
-        }.show()
-    }
-
-    private var mapPage = false
-    private var mapBrowser: android.webkit.WebView? = null
     private var swipeX = 0f
     private var swipeY = 0f
     private var pageGesture = false
 
-    private fun showMapPage(show: Boolean) {
-        mapPage = show
-        binding.guidelineCenter.setGuidelinePercent(if (show) 0.40f else 0.58f)
-        val cards = if (show) View.GONE else View.VISIBLE
-        binding.rowTopCards.visibility = cards
-        binding.rowBottomCards.visibility = cards
-        binding.pageSelector.text = if (show) "Apps   ‹    MAP" else "APPS    ›   Map"
-        if (show) {
-            val browser = mapBrowser ?: android.webkit.WebView(this).also {
-                it.settings.javaScriptEnabled = true
-                it.settings.allowFileAccess = false
-                it.settings.allowContentAccess = false
-                it.webViewClient = object : android.webkit.WebViewClient() {
-                    override fun shouldOverrideUrlLoading(view: android.webkit.WebView, request: android.webkit.WebResourceRequest) = true
-                    override fun shouldInterceptRequest(view: android.webkit.WebView, request: android.webkit.WebResourceRequest): android.webkit.WebResourceResponse {
-                        val name = request.url.lastPathSegment
-                        val empty = android.webkit.WebResourceResponse("text/plain","UTF-8",byteArrayOf().inputStream())
-                        if(request.url.host!="appassets.androidplatform.net" || name !in setOf("index.html","uppal.js","graph.js","drive.js","router.js")) return empty
-                        val custom = areaDownloader.pack
-                        val stream = when {
-                            name=="uppal.js" && custom.isFile -> custom.inputStream()
-                            name=="graph.js" && custom.isFile -> byteArrayOf().inputStream()
-                            else -> assets.open("offline/$name")
-                        }
-                        return android.webkit.WebResourceResponse(if(name=="index.html") "text/html" else "application/javascript","UTF-8",stream)
-                    }
-                }
-                binding.rightPanelContainer.addView(it, android.widget.LinearLayout.LayoutParams(-1, -1))
-                it.loadUrl(localMapUrl)
-                mapBrowser = it
-            }
-            browser.visibility = View.VISIBLE
-            browser.onResume()
-            if (speedometerHelper.hasLocationPermission()) speedometerHelper.start()
-            else locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
-        } else {
-            mapBrowser?.let {
-                it.evaluateJavascript("window.pauseDrive && pauseDrive()", null)
-                it.onPause()
-                it.visibility = View.GONE
-            }
-            if (!prefs.showSpeedometer) speedometerHelper.stop()
-        }
-    }
-
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
         if (!::binding.isInitialized) return super.dispatchTouchEvent(event)
         if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
-            val area = if (mapPage) binding.pageSelector else binding.rightPanelContainer
+            val area = binding.rightPanelContainer
             val bounds = android.graphics.Rect()
             area.getGlobalVisibleRect(bounds)
             pageGesture = bounds.contains(event.rawX.toInt(), event.rawY.toInt())
@@ -260,27 +174,27 @@ class MainActivity : AppCompatActivity() {
         if (pageGesture && event.actionMasked == android.view.MotionEvent.ACTION_MOVE) {
             val dx = event.rawX - swipeX
             val threshold = 42 * resources.displayMetrics.density
-            if ((if (mapPage) dx > threshold else dx < -threshold) &&
+            if (dx < -threshold &&
                 kotlin.math.abs(dx) > 2 * kotlin.math.abs(event.rawY - swipeY)) {
                 val cancel = android.view.MotionEvent.obtain(event)
                 cancel.action = android.view.MotionEvent.ACTION_CANCEL
                 super.dispatchTouchEvent(cancel)
                 cancel.recycle()
                 pageGesture = false
-                if(mapPage) showMapPage(false) else enterNavigation()
+                launchNavigationApp()
                 return true
             }
         }
         return super.dispatchTouchEvent(event)
     }
 
-    override fun onDestroy() {
-        mapBrowser?.let {
-            binding.rightPanelContainer.removeView(it)
-            it.destroy()
-        }
-        mapBrowser = null
-        super.onDestroy()
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean("pickingNavigation", targetRebindKey == "navigation_package")
+    }
+
+    private fun refreshNavigationLabel() {
+        binding.pageSelector.text = store.getString("navigation_label", null) ?: "Choose navigation app"
     }
 
     override fun attachBaseContext(newBase: Context) {
@@ -289,6 +203,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState?.getBoolean("pickingNavigation") == true) targetRebindKey = "navigation_package"
         hideSystemUI()
 
         binding = ActivityMainBinding.inflate(layoutInflater)
@@ -309,9 +224,7 @@ class MainActivity : AppCompatActivity() {
         mediaSessionHelper = MediaSessionHelper(this) { state ->
             runOnUiThread { renderMediaState(state) }
         }
-        speedometerHelper = SpeedometerHelper(this) { kmh, fix ->
-            if (mapPage) mapBrowser?.evaluateJavascript(if (fix == null) "window.gpsLost && gpsLost()" else
-                "window.gpsFix && gpsFix(${fix.latitude},${fix.longitude})", null)
+        speedometerHelper = SpeedometerHelper(this) { kmh, _ ->
             lastKnownSpeedKmh = kmh
             runOnUiThread { renderSpeedometer() }
         }
@@ -324,8 +237,9 @@ class MainActivity : AppCompatActivity() {
         setupClockAndDate()
         setupTelemetryAndMedia()
         setupVehicleDisplay()
-        binding.pageSelector.setOnClickListener { if(mapPage) showMapPage(false) else enterNavigation() }
-        binding.navOptions.setOnClickListener { navigationOptions() }
+        binding.pageSelector.setOnClickListener { launchNavigationApp() }
+        binding.navOptions.setOnClickListener { openAppPicker("navigation_package") }
+        refreshNavigationLabel()
         setupCards()
         setupToggles()
         loadWeather()
@@ -333,7 +247,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (mapPage) mapBrowser?.onResume()
         hideSystemUI()
         updateWifiState()
         updateVolumeState()
@@ -347,7 +260,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         mediaSessionHelper.start()
-        if ((mapPage || prefs.showSpeedometer) && speedometerHelper.hasLocationPermission()) {
+        if (prefs.showSpeedometer && speedometerHelper.hasLocationPermission()) {
             speedometerHelper.start()
         }
         syncFloatingMuteOverlay(promptIfMissing = !prefs.floatingMutePrompted)
@@ -360,8 +273,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        mapBrowser?.evaluateJavascript("window.pauseDrive && pauseDrive()", null)
-        mapBrowser?.onPause()
         super.onPause()
         mediaSessionHelper.stop()
         speedometerHelper.stop()
