@@ -128,11 +128,12 @@
                 android:id="@+id/textCockpitClock"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:fontFamily="sans-serif-medium"
+                android:fontFamily="sans-serif-condensed"
                 android:format12Hour="hh:mm a"
                 android:format24Hour="HH:mm"
                 android:textColor="#F1F5F9"
                 android:textSize="14sp"
+                android:textStyle="bold|italic"
                 tools:text="10:15 AM" />
 
             <TextView
@@ -140,19 +141,21 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
-                android:fontFamily="sans-serif-medium"
+                android:fontFamily="sans-serif-condensed"
                 android:text="▲ N"
                 android:textColor="#94A3B8"
-                android:textSize="13sp" />
+                android:textSize="13sp"
+                android:textStyle="bold|italic" />
 
             <TextView
                 android:id="@+id/textCockpitWeather"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="14dp"
-                android:fontFamily="sans-serif-medium"
+                android:fontFamily="sans-serif-condensed"
                 android:textColor="#CBD5E1"
                 android:textSize="13sp"
+                android:textStyle="bold|italic"
                 tools:text="27°C Clear" />
 
             <View
@@ -228,35 +231,41 @@
                 android:id="@+id/textCockpitTrip"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:fontFamily="sans-serif-medium"
+                android:fontFamily="sans-serif-condensed"
                 android:text="trip 0.0 km"
                 android:textColor="#CBD5E1"
-                android:textSize="12sp" />
+                android:textSize="11.5sp"
+                android:textStyle="bold|italic" />
 
             <TextView
                 android:id="@+id/textCockpitMedia"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="16dp"
-                android:layout_marginEnd="16dp"
+                android:layout_marginStart="14dp"
+                android:layout_marginEnd="14dp"
                 android:layout_weight="1"
                 android:clickable="true"
                 android:ellipsize="end"
                 android:focusable="true"
+                android:fontFamily="sans-serif-condensed"
                 android:gravity="center"
                 android:maxLines="1"
-                android:textColor="#94A3B8"
-                android:textSize="12sp"
-                tools:text="🎵 Blinding Lights — The Weeknd" />
+                android:paddingTop="4dp"
+                android:paddingBottom="4dp"
+                android:textColor="#E2E8F0"
+                android:textSize="11.5sp"
+                android:textStyle="bold|italic"
+                tools:text="♫ Blinding Lights · The Weeknd" />
 
             <TextView
                 android:id="@+id/textCockpitPeak"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:fontFamily="sans-serif-medium"
+                android:fontFamily="sans-serif-condensed"
                 android:text="peak -- RPM · -- km/h"
                 android:textColor="#CBD5E1"
-                android:textSize="12sp" />
+                android:textSize="11.5sp"
+                android:textStyle="bold|italic" />
         </LinearLayout>
 
     </FrameLayout>

@@ -27,7 +27,9 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.GestureDetector
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
@@ -453,7 +455,12 @@ class MainActivity : AppCompatActivity() {
     private fun renderMediaState(state: MediaUiState) {
         if (!state.hasActiveSession) {
             binding.mediaControllerBar.visibility = View.GONE
-            binding.textCockpitMedia.text = ""
+            if (!mediaSessionHelper.hasNotificationAccess()) {
+                binding.textCockpitMedia.text = "♫ Tap for Media Access"
+                binding.textCockpitMedia.setTextColor(Color.parseColor("#94A3B8"))
+            } else {
+                binding.textCockpitMedia.text = ""
+            }
             return
         }
         binding.mediaControllerBar.visibility = View.VISIBLE
@@ -463,7 +470,12 @@ class MainActivity : AppCompatActivity() {
         binding.btnMediaPlayPause.setImageResource(
             if (state.isPlaying) R.drawable.ic_media_pause else R.drawable.ic_media_play
         )
-        binding.textCockpitMedia.text = "🎵 ${state.title} — ${state.artist.ifEmpty { "Now Playing" }}"
+        val icon = if (state.isPlaying) "♫" else "⏸"
+        val label = if (state.artist.isNotEmpty()) "$icon ${state.title} · ${state.artist}" else "$icon ${state.title}"
+        binding.textCockpitMedia.text = label
+        binding.textCockpitMedia.setTextColor(
+            Color.parseColor(if (state.isPlaying) "#F1F5F9" else "#94A3B8")
+        )
     }
 
     private fun applyClockFormat(is24Hour: Boolean) {
@@ -676,8 +688,49 @@ class MainActivity : AppCompatActivity() {
             showReadOnlyDtcDialog()
         }
 
-        binding.textCockpitMedia.setOnClickListener {
-            mediaSessionHelper.togglePlayPause()
+        val cockpitMediaGesture = GestureDetector(
+            this,
+            object : GestureDetector.SimpleOnGestureListener() {
+                override fun onDown(e: MotionEvent): Boolean = true
+
+                override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                    if (!mediaSessionHelper.hasNotificationAccess()) {
+                        mediaSessionHelper.openNotificationAccessSettings()
+                    } else {
+                        mediaSessionHelper.togglePlayPause()
+                    }
+                    return true
+                }
+
+                override fun onLongPress(e: MotionEvent) {
+                    mediaSessionHelper.openPlayerApp()
+                }
+
+                override fun onFling(
+                    e1: MotionEvent?,
+                    e2: MotionEvent,
+                    velocityX: Float,
+                    velocityY: Float
+                ): Boolean {
+                    val startX = e1?.x ?: return false
+                    val dx = e2.x - startX
+                    val dy = e2.y - (e1.y)
+                    if (abs(dx) > 45f && abs(dx) > abs(dy)) {
+                        if (dx < 0f) {
+                            mediaSessionHelper.skipToNext()
+                            Toast.makeText(this@MainActivity, "⏭ Next", Toast.LENGTH_SHORT).show()
+                        } else {
+                            mediaSessionHelper.skipToPrevious()
+                            Toast.makeText(this@MainActivity, "⏮ Previous", Toast.LENGTH_SHORT).show()
+                        }
+                        return true
+                    }
+                    return false
+                }
+            }
+        )
+        binding.textCockpitMedia.setOnTouchListener { _, event ->
+            cockpitMediaGesture.onTouchEvent(event)
         }
     }
 
@@ -744,9 +797,11 @@ class MainActivity : AppCompatActivity() {
 
         // Two-option Cockpit Mode Switcher: OBD-II (RPM + Speed) vs Zero-Plug (GPS + G-Load)
         var selectedMode = prefs.cockpitMode
+        var selectedAccentHex = prefs.accentColor
+        val originalAccentHex = prefs.accentColor
         val modeRow = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.HORIZONTAL
-            setPadding(0, 0, 0, 20)
+            setPadding(0, 0, 0, 16)
         }
         val btnModeObd = Button(this).apply {
             text = "OBD-II\n(RPM + Speed)"
@@ -764,14 +819,60 @@ class MainActivity : AppCompatActivity() {
                 marginStart = 10
             }
         }
+
+        // 5-Color Cluster Swatches matching mockup
+        val clusterColors = listOf("#10B981", "#EF4444", "#3B82F6", "#06B6D4", "#F59E0B")
+        val swatchViews = mutableListOf<Pair<String, View>>()
+        val colorRow = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, 18)
+        }
+        val colorLabel = TextView(this).apply {
+            text = "Cluster Color:"
+            setTextColor(Color.parseColor("#94A3B8"))
+            textSize = 12f
+            setPadding(0, 0, 20, 0)
+        }
+        colorRow.addView(colorLabel)
+
         fun refreshModeButtons() {
-            val accent = try { Color.parseColor(prefs.accentColor) } catch (_: Exception) { Color.parseColor(PreferenceHelper.DEFAULT_ACCENT_COLOR) }
+            val accent = try { Color.parseColor(selectedAccentHex) } catch (_: Exception) { Color.parseColor(PreferenceHelper.DEFAULT_ACCENT_COLOR) }
             val obdSelected = selectedMode == PreferenceHelper.COCKPIT_MODE_OBD2
             btnModeObd.setTextColor(if (obdSelected) accent else Color.parseColor("#CBD5E1"))
             btnModeObd.setBackgroundColor(if (obdSelected) Color.parseColor("#132A2E") else Color.parseColor("#111827"))
             btnModeZeroPlug.setTextColor(if (!obdSelected) accent else Color.parseColor("#CBD5E1"))
             btnModeZeroPlug.setBackgroundColor(if (!obdSelected) Color.parseColor("#132A2E") else Color.parseColor("#111827"))
+            for ((hex, dot) in swatchViews) {
+                val isSelected = hex.equals(selectedAccentHex, ignoreCase = true)
+                dot.background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.parseColor(hex))
+                    if (isSelected) setStroke(6, Color.WHITE) else setStroke(2, Color.parseColor("#334155"))
+                }
+            }
         }
+
+        val dotPx = (28 * resources.displayMetrics.density).roundToInt()
+        val dotGap = (10 * resources.displayMetrics.density).roundToInt()
+        for (hex in clusterColors) {
+            val dot = View(this).apply {
+                layoutParams = android.widget.LinearLayout.LayoutParams(dotPx, dotPx).apply {
+                    marginEnd = dotGap
+                }
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    selectedAccentHex = hex
+                    prefs.accentColor = hex
+                    applyAccentColor()
+                    refreshModeButtons()
+                }
+            }
+            swatchViews.add(hex to dot)
+            colorRow.addView(dot)
+        }
+
         btnModeObd.setOnClickListener {
             selectedMode = PreferenceHelper.COCKPIT_MODE_OBD2
             refreshModeButtons()
@@ -784,6 +885,7 @@ class MainActivity : AppCompatActivity() {
         modeRow.addView(btnModeObd)
         modeRow.addView(btnModeZeroPlug)
         container.addView(modeRow)
+        container.addView(colorRow)
 
         val infoText = TextView(this).apply {
             val adapterLabel = prefs.obdDeviceName.ifEmpty { prefs.obdDeviceAddress.ifEmpty { "None selected" } }
@@ -838,12 +940,17 @@ class MainActivity : AppCompatActivity() {
             .setView(container)
             .setPositiveButton("Apply") { _, _ ->
                 prefs.cockpitMode = selectedMode
+                prefs.accentColor = selectedAccentHex
+                applyAccentColor()
                 prefs.obdSimulatorEnabled = checkSim.isChecked
                 val cc = editCc.text.toString().toIntOrNull()?.coerceIn(400, 8000) ?: 1197
                 prefs.engineDisplacementCc = cc
                 applyVehicleCustomizations()
             }
-            .setNegativeButton("Cancel", null)
+            .setNegativeButton("Cancel") { _, _ ->
+                prefs.accentColor = originalAccentHex
+                applyAccentColor()
+            }
             .show()
     }
 

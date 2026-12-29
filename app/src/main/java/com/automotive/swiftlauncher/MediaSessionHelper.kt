@@ -137,9 +137,13 @@ class MediaSessionHelper(
         val controller = activeController
         val metadata = controller?.metadata
         val state = controller?.playbackState?.state
-        val title = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty().trim()
-        val artist = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
-            ?: metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST).orEmpty()
+        val title = (metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
+            ?: metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE))
+            .orEmpty().trim()
+        val artist = (metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+            ?: metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
+            ?: metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE))
+            .orEmpty()
 
         val hasTrack = controller != null && title.isNotEmpty() &&
             state != PlaybackState.STATE_NONE && state != PlaybackState.STATE_STOPPED
