@@ -559,6 +559,21 @@ class VirtualCockpitView @JvmOverloads constructor(
         canvas.scale(scale * 1.08f, scale)
 
         for (ch in text) {
+            if (ch == '.') {
+                glyphPaint.style = Paint.Style.FILL
+                canvas.drawRect(cursorX + 12f, 14f, cursorX + 20f, 22f, glyphPaint)
+                glyphPaint.style = Paint.Style.STROKE
+                cursorX += 26f + gap
+                continue
+            }
+            if (ch == ':') {
+                glyphPaint.style = Paint.Style.FILL
+                canvas.drawRect(cursorX + 12f, -12f, cursorX + 20f, -4f, glyphPaint)
+                canvas.drawRect(cursorX + 12f, 8f, cursorX + 20f, 16f, glyphPaint)
+                glyphPaint.style = Paint.Style.STROKE
+                cursorX += 26f + gap
+                continue
+            }
             val pts = glyphs[ch]
             if (pts != null && pts.size >= 4) {
                 workPath.reset()
@@ -573,6 +588,45 @@ class VirtualCockpitView @JvmOverloads constructor(
             cursorX += charW + gap
         }
         canvas.restore()
+    }
+
+    private fun drawGlyphWithUnit(
+        canvas: Canvas,
+        numberText: String,
+        unitText: String,
+        cx: Float,
+        cy: Float,
+        scale: Float,
+        numColor: Int,
+        unitColor: Int,
+        prefixText: String? = null
+    ) {
+        val charAdvance = 42f * scale * 1.08f
+        val narrowAdvance = 34f * scale * 1.08f
+        var numW = 0f
+        for (ch in numberText) {
+            numW += if (ch == '.' || ch == ':') narrowAdvance else charAdvance
+        }
+        textPaint.textSize = 36f * scale
+        textPaint.textSkewX = -0.15f
+        val prefixW = if (prefixText != null) textPaint.measureText("$prefixText ") else 0f
+        val unitW = textPaint.measureText(" $unitText")
+        val totalW = prefixW + numW + unitW
+        val startX = cx - totalW / 2f
+
+        if (prefixText != null) {
+            textPaint.textAlign = Paint.Align.LEFT
+            textPaint.color = unitColor
+            canvas.drawText(prefixText, startX, cy + 12f * scale, textPaint)
+        }
+
+        val numCx = startX + prefixW + numW / 2f
+        drawSportGlyphString(canvas, numberText, numCx, cy, scale, numColor)
+
+        textPaint.textAlign = Paint.Align.LEFT
+        textPaint.color = unitColor
+        canvas.drawText(unitText, startX + prefixW + numW + 4f * scale, cy + 14f * scale, textPaint)
+        textPaint.textSkewX = 0f
     }
 
     private fun drawCenterCompass(canvas: Canvas, cx: Float, cy: Float, dialRadius: Float) {
@@ -655,35 +709,45 @@ class VirtualCockpitView @JvmOverloads constructor(
     ) {
         if (isZeroPlugActive) {
             textPaint.textAlign = Paint.Align.CENTER
-            textPaint.textSize = dialRadius * 0.085f
+            textPaint.textSkewX = -0.14f
+            textPaint.textSize = dialRadius * 0.088f
             textPaint.color = Color.parseColor("#CBD5E1")
             canvas.drawText("Current drive", cx, cy - dialRadius * 0.44f, textPaint)
+            textPaint.textSkewX = 0f
 
-            val distStr = if (speedUnitMph) {
-                String.format(java.util.Locale.US, "%.1f mi", zeroPlugTripKm * 0.621371)
-            } else {
-                String.format(java.util.Locale.US, "%.1f km", zeroPlugTripKm)
-            }
-            textPaint.textSize = dialRadius * 0.17f
-            textPaint.color = Color.WHITE
-            canvas.drawText(distStr, cx, cy - dialRadius * 0.20f, textPaint)
+            val distNum = String.format(
+                java.util.Locale.US,
+                "%.1f",
+                if (speedUnitMph) zeroPlugTripKm * 0.621371 else zeroPlugTripKm
+            )
+            val distUnit = if (speedUnitMph) "mi" else "km"
+            val statScale = dialRadius * 0.0029f
+            drawGlyphWithUnit(
+                canvas, distNum, distUnit,
+                cx, cy - dialRadius * 0.22f,
+                statScale, Color.WHITE, Color.parseColor("#94A3B8")
+            )
 
             val mins = zeroPlugElapsedSec / 60
             val secs = zeroPlugElapsedSec % 60
-            val timeStr = String.format(java.util.Locale.US, "%02d:%02d h", mins, secs)
-            canvas.drawText(timeStr, cx, cy + dialRadius * 0.04f, textPaint)
+            val timeNum = String.format(java.util.Locale.US, "%02d:%02d", mins, secs)
+            drawGlyphWithUnit(
+                canvas, timeNum, "h",
+                cx, cy + dialRadius * 0.02f,
+                statScale, Color.WHITE, Color.parseColor("#94A3B8")
+            )
 
             val avgKmh = if (zeroPlugElapsedSec > 10) {
                 ((zeroPlugTripKm / (zeroPlugElapsedSec / 3600.0)).toFloat()).roundToInt()
             } else 0
-            val avgStr = if (speedUnitMph) {
-                "Avg ${(avgKmh * 0.621371f).roundToInt()} mph"
-            } else {
-                "Avg $avgKmh km/h"
-            }
-            textPaint.textSize = dialRadius * 0.11f
-            textPaint.color = accentColor
-            canvas.drawText(avgStr, cx, cy + dialRadius * 0.27f, textPaint)
+            val avgNum = (if (speedUnitMph) (avgKmh * 0.621371f).roundToInt() else avgKmh).toString()
+            val avgUnit = if (speedUnitMph) "mph" else "km/h"
+            drawGlyphWithUnit(
+                canvas, avgNum, avgUnit,
+                cx, cy + dialRadius * 0.26f,
+                dialRadius * 0.0024f, accentColor, Color.parseColor("#94A3B8"),
+                prefixText = "Avg"
+            )
             return
         }
 
@@ -709,23 +773,35 @@ class VirtualCockpitView @JvmOverloads constructor(
         val estLabel = if (snapshot.fuelEstimateMethod.isNotEmpty()) snapshot.fuelEstimateMethod else "EST"
 
         textPaint.textAlign = Paint.Align.CENTER
+        textPaint.textSkewX = -0.14f
         textPaint.textSize = dialRadius * 0.08f
         textPaint.color = accentColor
         canvas.drawText("$estLabel ($unitLbl)", cx, cy - dialRadius * 0.42f, textPaint)
+        textPaint.textSkewX = 0f
 
-        textPaint.textSize = dialRadius * 0.145f
-        textPaint.color = Color.WHITE
-        canvas.drawText("$liveFuel  /  AVG $avgFuel", cx, cy - dialRadius * 0.24f, textPaint)
+        drawGlyphWithUnit(
+            canvas,
+            liveFuel,
+            "avg $avgFuel",
+            cx,
+            cy - dialRadius * 0.22f,
+            dialRadius * 0.0026f,
+            Color.WHITE,
+            Color.parseColor("#94A3B8")
+        )
 
+        textPaint.textAlign = Paint.Align.CENTER
+        textPaint.textSkewX = -0.14f
         textPaint.textSize = dialRadius * 0.095f
         textPaint.color = Color.parseColor("#CBD5E1")
         val thrStr = freshThrottle?.let { "$it%" } ?: "--"
         val loadStr = freshLoad?.let { "$it%" } ?: "--"
-        canvas.drawText("THR $thrStr   ·   LOAD $loadStr", cx, cy + dialRadius * 0.02f, textPaint)
+        canvas.drawText("THR $thrStr   ·   LOAD $loadStr", cx, cy + dialRadius * 0.04f, textPaint)
 
         val iatStr = freshIat?.let { "$it°C" } ?: "--"
         val runStr = freshRuntime?.let { ObdProtocol.formatRuntime(it) } ?: "--:--:--"
-        canvas.drawText("IAT $iatStr   ·   $runStr", cx, cy + dialRadius * 0.22f, textPaint)
+        canvas.drawText("IAT $iatStr   ·   $runStr", cx, cy + dialRadius * 0.24f, textPaint)
+        textPaint.textSkewX = 0f
     }
 
     private fun drawGpsWing(canvas: Canvas, w: Float, h: Float, hasFix: Boolean, speedKmh: Int?) {

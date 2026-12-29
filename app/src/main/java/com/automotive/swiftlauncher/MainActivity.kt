@@ -99,7 +99,7 @@ class MainActivity : AppCompatActivity() {
             if (smoothedGLoad > peakGLoad) peakGLoad = smoothedGLoad
 
             if (prefs.carPreset == PreferenceHelper.PRESET_COCKPIT &&
-                prefs.obdDeviceAddress.isEmpty() && !prefs.obdSimulatorEnabled
+                prefs.cockpitMode != PreferenceHelper.COCKPIT_MODE_OBD2
             ) {
                 binding.virtualCockpitView.gLoad = smoothedGLoad
                 binding.virtualCockpitView.peakGLoad = peakGLoad
@@ -529,9 +529,7 @@ class MainActivity : AppCompatActivity() {
             Color.parseColor(PreferenceHelper.DEFAULT_ACCENT_COLOR)
         }
 
-        val isZeroPlugSelected = prefs.cockpitMode != PreferenceHelper.COCKPIT_MODE_OBD2
-        val hasObdTarget = prefs.obdDeviceAddress.isNotEmpty() || prefs.obdSimulatorEnabled
-        val useZeroPlug = isZeroPlugSelected || !hasObdTarget
+        val useZeroPlug = prefs.cockpitMode != PreferenceHelper.COCKPIT_MODE_OBD2
         binding.virtualCockpitView.zeroPlugMode = useZeroPlug
         binding.virtualCockpitView.huBatteryPct = readHuBatteryPct()
 
@@ -613,8 +611,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (prefs.carPreset == PreferenceHelper.PRESET_COCKPIT &&
-            (prefs.cockpitMode != PreferenceHelper.COCKPIT_MODE_OBD2 ||
-                (prefs.obdDeviceAddress.isEmpty() && !prefs.obdSimulatorEnabled))
+            prefs.cockpitMode != PreferenceHelper.COCKPIT_MODE_OBD2
         ) {
             binding.virtualCockpitView.gpsHasFix = (loc != null || kmh != null)
             binding.virtualCockpitView.gpsSpeedKmh = kmh

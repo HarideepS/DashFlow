@@ -119,6 +119,12 @@ public class CockpitTest {
         TextView statusBtn = activity.findViewById(R.id.btnCockpitObdStatus);
         assertEquals("ZERO-PLUG · GPS+G", statusBtn.getText().toString());
 
+        // Switching to OBD-II mode updates the cluster layout immediately even with no adapter plugged in
+        prefs.setCockpitMode(PreferenceHelper.COCKPIT_MODE_OBD2);
+        activity.applyVehicleCustomizations();
+        assertFalse(cockpitView.getZeroPlugMode());
+        assertEquals("OBD-II: Setup", statusBtn.getText().toString());
+
         // Verify OBD/Simulator telemetry rendering updates status, MIL badge, and stale/missing placeholders
         long now = System.currentTimeMillis();
         ObdSnapshot liveSnap = new ObdSnapshot(
