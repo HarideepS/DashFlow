@@ -4,7 +4,7 @@ const instruction = document.querySelector("#instruction");
 const statusText = document.querySelector("#status");
 const segments = [];
 const turns = [];
-const east = 106200, north = 110700;
+const east = typeof savedArea==="undefined" ? 106200 : 111320*Math.cos(savedArea[1]*Math.PI/180), north = 110700;
 let length = 0, progress = 0, mode = "overview", timer, fix, message = "";
 function distance(a,b) { return Math.hypot((a[0]-b[0])*east,(a[1]-b[1])*north); }
 let points,mid,span,unproject,picking=false,lastFix=null;
@@ -22,6 +22,11 @@ mid = [0,1].map(i=>(Math.min(...points.map(p=>p[i]))+Math.max(...points.map(p=>p
 span = [0,1].map(i=>2*Math.max(...points.map(p=>Math.abs(p[i]-mid[i]))));
 }
 loadRoute(steps);
+if(typeof savedArea!=="undefined"){
+    mid=savedArea.slice(0,2);span=savedArea.slice(2,4);
+    document.querySelector("header small").textContent=savedArea[4]+" · OFFLINE";
+    message="Choose Set end to route in this area";
+}
 function draw() {
     const w=canvas.clientWidth,h=canvas.clientHeight;
     if (!w || !h) return;
@@ -52,7 +57,7 @@ document.querySelector("#preview").onclick=()=>{
     stopPreview(); progress=0;mode="preview";message="";draw();
     timer=setInterval(()=>{progress=Math.min(length,progress+8);draw();if(progress===length)stopPreview();},400);
 };
-document.querySelector("#live").onclick=()=>{stopPreview();mode="gps";fix=null;message="Waiting for GPS in Uppal";draw();};
+document.querySelector("#live").onclick=()=>{stopPreview();mode="gps";fix=null;message="Waiting for GPS in the saved area";draw();};
 window.gpsFix=(lat,lon)=>{
     lastFix=[lon,lat];
     if(mode!=="gps")return;
@@ -70,14 +75,21 @@ window.gpsFix=(lat,lon)=>{
 window.gpsLost=()=>{lastFix=null;if(mode==="gps"){fix=null;message="Waiting for a fresh GPS fix";draw();}};
 window.addEventListener("resize",draw);draw();
 
+let pickedStart=null, choosingStart=false;
 document.querySelector("#pick").onclick=()=>{
-    stopPreview();mode="overview";picking=true;message="Tap a road for your destination";draw();
+    stopPreview();mode="overview";picking=true;pickedStart=null;
+    choosingStart=typeof savedArea!=="undefined" && !(lastFix && nearestVertex(lastFix)>=0);
+    message=choosingStart?"Tap your starting road":"Tap a road for your destination";draw();
 };
 canvas.onclick=event=>{
     if(!picking || !unproject)return;
     const rect=canvas.getBoundingClientRect();
     const end=unproject(event.clientX-rect.left,event.clientY-rect.top);
-    const start=lastFix && nearestVertex(lastFix)>=0?lastFix:steps[0].points[0];
+    if(choosingStart){
+        if(nearestVertex(end)<0){message="Tap closer to a mapped road";draw();return;}
+        pickedStart=end;choosingStart=false;message="Tap your destination road";draw();return;
+    }
+    const start=pickedStart || (lastFix && nearestVertex(lastFix)>=0?lastFix:steps[0].points[0]);
     const route=offlineRoute(start,end);
     if(!route){message="No connected route here · tap another road";draw();return;}
     picking=false;loadRoute(route);message="";draw();

@@ -104,6 +104,13 @@ class MainActivity : AppCompatActivity() {
                         renderCustomTiles()
                         Toast.makeText(this, "Tile mapped to: $resolvedLabel", Toast.LENGTH_SHORT).show()
                     }
+                } else if(targetRebindKey == "navigation_package") {
+                    targetRebindKey=null
+                    store.edit().putString("navigation_package",selectedPkg)
+                        .putString("navigation_label",selectedLabel ?: selectedPkg)
+                        .putString("navigation_choice","app").apply()
+                    if(mapPage)showMapPage(false)
+                    launchNavigationApp()
                 } else if (targetRebindKey == PreferenceHelper.KEY_BOOT_LAUNCH_PKG) {
                     targetRebindKey = null
                     bootPicked?.invoke(selectedPkg, selectedLabel ?: selectedPkg)
@@ -142,6 +149,53 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val areaDownloader by lazy { AreaDownloader(this) }
+    private val localMapUrl = "https://appassets.androidplatform.net/offline/index.html"
+
+    private fun enterNavigation() {
+        when(store.getString("navigation_choice","")) {
+            "pane" -> showMapPage(true)
+            "app" -> launchNavigationApp()
+            else -> navigationOptions()
+        }
+    }
+
+    private fun launchNavigationApp() {
+        val pkg = store.getString("navigation_package",null)
+        val intent = pkg?.let { packageManager.getLaunchIntentForPackage(it) }
+        if(intent == null) { openAppPicker("navigation_package");return }
+        try { startActivity(intent) }
+        catch (_: android.content.ActivityNotFoundException) { openAppPicker("navigation_package") }
+    }
+
+    private fun navigationOptions() {
+        val preferred = store.getString("navigation_label",null)
+        val options = mutableListOf<String>()
+        if(preferred != null) options.add("Open $preferred · full screen")
+        options.add("Choose navigation app…")
+        options.add("Open DashFlow map · 60% pane")
+        options.add("Download an offline area…")
+        AlertDialog.Builder(this).setTitle("Navigation").setItems(options.toTypedArray()) { _,position ->
+            when(options[position]) {
+                "Choose navigation app…" -> openAppPicker("navigation_package")
+                "Download an offline area…" -> areaDownloader.choose(speedometerHelper.getLastKnownLocation()) {
+                    store.edit().putString("navigation_choice","pane").apply()
+                    if(mapBrowser != null) mapBrowser?.loadUrl(localMapUrl)
+                    showMapPage(true)
+                }
+                "Open DashFlow map · 60% pane" -> {
+                    store.edit().putString("navigation_choice","pane").apply()
+                    showMapPage(true)
+                }
+                else -> {
+                    store.edit().putString("navigation_choice","app").apply()
+                    if(mapPage)showMapPage(false)
+                    launchNavigationApp()
+                }
+            }
+        }.show()
+    }
+
     private var mapPage = false
     private var mapBrowser: android.webkit.WebView? = null
     private var swipeX = 0f
@@ -150,7 +204,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showMapPage(show: Boolean) {
         mapPage = show
-        binding.guidelineCenter.setGuidelinePercent(if (show) 0.38f else 0.58f)
+        binding.guidelineCenter.setGuidelinePercent(if (show) 0.40f else 0.58f)
         val cards = if (show) View.GONE else View.VISIBLE
         binding.rowTopCards.visibility = cards
         binding.rowBottomCards.visibility = cards
@@ -158,9 +212,25 @@ class MainActivity : AppCompatActivity() {
         if (show) {
             val browser = mapBrowser ?: android.webkit.WebView(this).also {
                 it.settings.javaScriptEnabled = true
-                it.settings.blockNetworkLoads = true
+                it.settings.allowFileAccess = false
+                it.settings.allowContentAccess = false
+                it.webViewClient = object : android.webkit.WebViewClient() {
+                    override fun shouldOverrideUrlLoading(view: android.webkit.WebView, request: android.webkit.WebResourceRequest) = true
+                    override fun shouldInterceptRequest(view: android.webkit.WebView, request: android.webkit.WebResourceRequest): android.webkit.WebResourceResponse {
+                        val name = request.url.lastPathSegment
+                        val empty = android.webkit.WebResourceResponse("text/plain","UTF-8",byteArrayOf().inputStream())
+                        if(request.url.host!="appassets.androidplatform.net" || name !in setOf("index.html","uppal.js","graph.js","drive.js","router.js")) return empty
+                        val custom = areaDownloader.pack
+                        val stream = when {
+                            name=="uppal.js" && custom.isFile -> custom.inputStream()
+                            name=="graph.js" && custom.isFile -> byteArrayOf().inputStream()
+                            else -> assets.open("offline/$name")
+                        }
+                        return android.webkit.WebResourceResponse(if(name=="index.html") "text/html" else "application/javascript","UTF-8",stream)
+                    }
+                }
                 binding.rightPanelContainer.addView(it, android.widget.LinearLayout.LayoutParams(-1, -1))
-                it.loadUrl("file:///android_asset/offline/index.html")
+                it.loadUrl(localMapUrl)
                 mapBrowser = it
             }
             browser.visibility = View.VISIBLE
@@ -197,7 +267,7 @@ class MainActivity : AppCompatActivity() {
                 super.dispatchTouchEvent(cancel)
                 cancel.recycle()
                 pageGesture = false
-                showMapPage(!mapPage)
+                if(mapPage) showMapPage(false) else enterNavigation()
                 return true
             }
         }
@@ -254,7 +324,8 @@ class MainActivity : AppCompatActivity() {
         setupClockAndDate()
         setupTelemetryAndMedia()
         setupVehicleDisplay()
-        binding.pageSelector.setOnClickListener { showMapPage(!mapPage) }
+        binding.pageSelector.setOnClickListener { if(mapPage) showMapPage(false) else enterNavigation() }
+        binding.navOptions.setOnClickListener { navigationOptions() }
         setupCards()
         setupToggles()
         loadWeather()
