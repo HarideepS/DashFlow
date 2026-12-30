@@ -150,24 +150,55 @@ class MainActivity : AppCompatActivity() {
 
     private var mediaState = MediaUiState()
     private var navigationPage = false
-    private lateinit var navWidget: NavigationWidget
+    private var splitActive = false
 
     private fun showPage(navigation: Boolean) {
         navigationPage = navigation
-        renderMediaState(mediaState)
-        binding.guidelineCenter.setGuidelinePercent(if(navigation) 0.38f else 0.58f)
-        binding.rowTopCards.visibility = if(navigation) View.GONE else View.VISIBLE
+        binding.rowTopCards.visibility = if (navigation) View.GONE else View.VISIBLE
         binding.rowBottomCards.visibility = binding.rowTopCards.visibility
-        binding.navigationPane.visibility = if(navigation) View.VISIBLE else View.GONE
-        binding.navDot.alpha = if(navigation) 1f else 0.35f
-        binding.appsDot.alpha = if(navigation) 0.35f else 1f
+        binding.navigationPane.visibility = if (navigation) View.VISIBLE else View.GONE
+        binding.navDot.alpha = if (navigation) 1f else 0.35f
+        binding.appsDot.alpha = if (navigation) 0.35f else 1f
         binding.navDot.setTextColor(Color.WHITE)
         binding.appsDot.setTextColor(Color.WHITE)
         binding.navDot.isSelected = navigation
         binding.appsDot.isSelected = !navigation
-        if(navigation)navWidget.show(binding.navigationPane,store.getString("navigation_package",null),
-            store.getString("navigation_label","Navigation") ?: "Navigation")
-        else navWidget.hide()
+        val name = store.getString("navigation_label", null)
+        binding.navigationPane.text = if (name == null) "Choose navigation app" else "Split screen with $name"
+    }
+
+    private fun launchSplit() {
+        val pkg = store.getString("navigation_package", null)
+        val intent = pkg?.let { packageManager.getLaunchIntentForPackage(it) }
+        if (intent == null || pkg == packageName) {
+            openAppPicker("navigation_package")
+            return
+        }
+        if (Build.VERSION.SDK_INT < 32 && !isInMultiWindowMode) {
+            Toast.makeText(this, "Select Split screen in Recents, then choose your navigation app.", Toast.LENGTH_LONG).show()
+            return
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
+        try {
+            startActivity(intent)
+        } catch (_: android.content.ActivityNotFoundException) {
+            openAppPicker("navigation_package")
+        } catch (_: SecurityException) {
+            Toast.makeText(this, "This app cannot be launched. Hold the tile to change apps.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    override fun onMultiWindowModeChanged(active: Boolean, config: android.content.res.Configuration) {
+        super.onMultiWindowModeChanged(active, config)
+        if (::binding.isInitialized) updateSplit(active)
+    }
+
+    private fun updateSplit(active: Boolean) {
+        splitActive = active
+        binding.rightPanelContainer.visibility = if (active) View.GONE else View.VISIBLE
+        binding.guidelineCenter.setGuidelinePercent(if (active) 1f else 0.58f)
+        binding.playingBars.visibility = if (active) View.GONE else View.VISIBLE
+        renderMediaState(mediaState)
     }
 
     private var swipeX = 0f
@@ -204,7 +235,6 @@ class MainActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean("navigationPage",navigationPage)
-        navWidget.save(outState)
         outState.putBoolean("pickingNavigation", targetRebindKey == "navigation_package")
     }
 
@@ -248,7 +278,8 @@ class MainActivity : AppCompatActivity() {
         setupClockAndDate()
         setupTelemetryAndMedia()
         setupVehicleDisplay()
-        navWidget = NavigationWidget(this,savedInstanceState) { openAppPicker("navigation_package") }
+        binding.navigationPane.setOnClickListener { launchSplit() }
+        binding.navigationPane.setOnLongClickListener { openAppPicker("navigation_package"); true }
         binding.appsDot.setOnClickListener { showPage(false) }
         binding.navDot.setOnClickListener { showPage(true) }
         binding.navDot.setOnLongClickListener { openAppPicker("navigation_package"); true }
@@ -260,7 +291,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        navWidget.start()
+        updateSplit(isInMultiWindowMode)
         hideSystemUI()
         updateWifiState()
         updateVolumeState()
@@ -273,6 +304,10 @@ class MainActivity : AppCompatActivity() {
             brightnessHelper.applySunBasedDimming(weatherService.isNightTimeNow())
         }
 
+    }
+
+    override fun onStart() {
+        super.onStart()
         mediaSessionHelper.start()
         if (prefs.showSpeedometer && speedometerHelper.hasLocationPermission()) {
             speedometerHelper.start()
@@ -286,9 +321,9 @@ class MainActivity : AppCompatActivity() {
         registerReceiver(systemStateReceiver, filter)
     }
 
-    override fun onPause() {
-        super.onPause()
-        navWidget.stop()
+    override fun onStop() {
+        super.onStop()
+
         mediaSessionHelper.stop()
         speedometerHelper.stop()
         try {
@@ -443,7 +478,7 @@ class MainActivity : AppCompatActivity() {
     private fun renderMediaState(state: MediaUiState) {
         mediaState = state
         if (!state.hasActiveSession) {
-            binding.mediaControllerBar.visibility = if(navigationPage) View.VISIBLE else View.GONE
+            binding.mediaControllerBar.visibility = if(splitActive) View.VISIBLE else View.GONE
             binding.textMediaTitle.text = "Media"
             binding.textMediaArtist.visibility = View.GONE
             binding.btnMediaPlayPause.setImageResource(R.drawable.ic_media_play)
