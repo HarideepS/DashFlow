@@ -66,6 +66,7 @@ public class ContourTest {
 
     @Test public void warningOpensAccessChecklist() {
         assertEquals(View.VISIBLE, a.findViewById(R.id.accessWarning).getVisibility());
+        assertTrue(label(R.id.accessWarning).matches("!  [1-4]"));
         a.findViewById(R.id.accessWarning).performClick();
         LinearLayout list = ReflectionHelpers.getField(a, "accessList");
         assertEquals(4,list.getChildCount());
