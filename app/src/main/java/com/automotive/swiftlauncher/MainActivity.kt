@@ -7,6 +7,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ActivityInfo
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -104,6 +105,10 @@ class MainActivity : AppCompatActivity() {
                         renderCustomTiles()
                         Toast.makeText(this, "Tile mapped to: $resolvedLabel", Toast.LENGTH_SHORT).show()
                     }
+                } else if(targetRebindKey == "navigation_package") {
+                    targetRebindKey=null
+                    showPage(true)
+                    pendingNavigation = selectedPkg
                 } else if (targetRebindKey == PreferenceHelper.KEY_BOOT_LAUNCH_PKG) {
                     targetRebindKey = null
                     bootPicked?.invoke(selectedPkg, selectedLabel ?: selectedPkg)
@@ -123,14 +128,14 @@ class MainActivity : AppCompatActivity() {
 
     // Activity Result Launcher for GPS speedometer location permission
     private val locationPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
+        ActivityResultContracts.RequestMultiplePermissions()
     ) { granted ->
-        if (granted) {
-            speedometerHelper.start()
-            Toast.makeText(this, "GPS Speedometer active", Toast.LENGTH_SHORT).show()
+        if (granted[Manifest.permission.ACCESS_FINE_LOCATION] == true) {
+            if (prefs.showSpeedometer) speedometerHelper.start()
         } else {
             Toast.makeText(this, "Location permission needed for live GPS speed", Toast.LENGTH_SHORT).show()
         }
+        refreshAccessChecklist()
     }
 
     private val systemStateReceiver = object : BroadcastReceiver() {
@@ -142,12 +147,168 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private var mediaState = MediaUiState()
+    private var navigationPage = false
+    private var splitActive = false
+
+    private fun showPage(navigation: Boolean) {
+        navigationPage = navigation
+        binding.rowTopCards.visibility = if (navigation) View.GONE else View.VISIBLE
+        binding.rowBottomCards.visibility = binding.rowTopCards.visibility
+        binding.navigationPane.visibility = if (navigation) View.VISIBLE else View.GONE
+        binding.navDot.alpha = if (navigation) 1f else 0.35f
+        binding.appsDot.alpha = if (navigation) 0.35f else 1f
+        binding.navDot.setTextColor(Color.WHITE)
+        binding.appsDot.setTextColor(Color.WHITE)
+        binding.navDot.isSelected = navigation
+        binding.appsDot.isSelected = !navigation
+        binding.navigationPane.text = "Choose navigation app"
+    }
+
+    // Launch after the picker has returned focus to our task.
+    private var pendingNavigation: String? = null
+
+    override fun onPostResume() {
+        super.onPostResume()
+        val selected = pendingNavigation ?: return
+        pendingNavigation = null
+        launchSplit(selected)
+    }
+
+    private fun launchSplit(pkg: String) {
+        val intent = packageManager.getLaunchIntentForPackage(pkg)
+        if (intent == null || pkg == packageName) {
+            openAppPicker("navigation_package")
+            return
+        }
+        if (Build.VERSION.SDK_INT < 32 && !isInMultiWindowMode) {
+            Toast.makeText(this, "Select Split screen in Recents, then choose your navigation app.", Toast.LENGTH_LONG).show()
+            return
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
+        try {
+            startActivity(intent)
+        } catch (_: android.content.ActivityNotFoundException) {
+            openAppPicker("navigation_package")
+        } catch (_: SecurityException) {
+            Toast.makeText(this, "This app cannot be launched. Hold the tile to change apps.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    override fun onMultiWindowModeChanged(active: Boolean, config: android.content.res.Configuration) {
+        super.onMultiWindowModeChanged(active, config)
+        if (::binding.isInitialized) updateSplit(active)
+    }
+
+    private fun updateSplit(active: Boolean) {
+        val leaving = splitActive && !active
+        splitActive = active
+        if (leaving) showPage(false)
+        val orientation = if (active) ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        if (requestedOrientation != orientation) requestedOrientation = orientation
+        binding.exitSplit.visibility = if (active) View.VISIBLE else View.GONE
+        binding.textVehicleName.visibility = if (active) View.GONE else View.VISIBLE
+        binding.editBadge.visibility = if (active) View.GONE else View.VISIBLE
+        binding.vehicleInfoContainer.isClickable = !active
+        if (active) {
+            binding.textLicensePlate.visibility = View.GONE
+            stopService(Intent(this, FloatingMuteService::class.java))
+        } else if (leaving) {
+            applyVehicleCustomizations()
+            FloatingMuteService.sync(this)
+        }
+        sizeDashboard(binding.root.width, binding.root.height)
+        binding.rightPanelContainer.visibility = if (active) View.GONE else View.VISIBLE
+        binding.guidelineCenter.setGuidelinePercent(if (active) 1f else 0.58f)
+        binding.playingBars.visibility = if (active) View.GONE else View.VISIBLE
+        renderMediaState(mediaState)
+    }
+
+    private fun sizeDashboard(width: Int, height: Int) {
+        val density = resources.displayMetrics.density
+        val narrow = splitActive && width / density < 365
+        val short = splitActive && height / density < 310
+        with(binding) {
+            textDayDate.visibility = if (narrow) View.GONE else View.VISIBLE
+            weatherContainer.visibility = if (short || narrow) View.GONE else View.VISIBLE
+            textClock.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,
+                if (narrow) 27f * density else resources.getDimension(R.dimen.clock_text_size))
+            val showTitle = !narrow || width / density >= 300
+            mediaTrackInfo.visibility = if (showTitle) View.VISIBLE else View.GONE
+            mediaControllerBar.gravity = android.view.Gravity.CENTER
+            for (button in listOf(btnMediaPrev, btnMediaNext)) {
+                val params = button.layoutParams
+                val buttonWidth = ((if (narrow) 42 else 52) * density).roundToInt()
+                if (params.width != buttonWidth) {
+                    params.width = buttonWidth
+                    button.layoutParams = params
+                }
+            }
+        }
+    }
+
+    private fun returnToDashboard() {
+        showPage(false)
+        if (!isInMultiWindowMode) return
+        if (Build.VERSION.SDK_INT >= 34) {
+            try {
+                requestFullscreenMode(Activity.FULLSCREEN_MODE_REQUEST_ENTER, null)
+            } catch (_: IllegalStateException) {
+                // Some window managers require a manual divider gesture.
+            }
+        }
+        binding.root.postDelayed({
+            if (!isDestroyed && isInMultiWindowMode) {
+                Toast.makeText(this, "Drag the divider across Maps to expand DashFlow.", Toast.LENGTH_LONG).show()
+            }
+        }, 900)
+    }
+
+    private var swipeX = 0f
+    private var swipeY = 0f
+    private var pageGesture = false
+
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        if (!::binding.isInitialized) return super.dispatchTouchEvent(event)
+        if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+            val area = binding.rightPanelContainer
+            val bounds = android.graphics.Rect()
+            area.getGlobalVisibleRect(bounds)
+            pageGesture = bounds.contains(event.rawX.toInt(), event.rawY.toInt())
+            swipeX = event.rawX
+            swipeY = event.rawY
+        }
+        if (pageGesture && event.actionMasked == android.view.MotionEvent.ACTION_MOVE) {
+            val dx = event.rawX - swipeX
+            val threshold = 42 * resources.displayMetrics.density
+            if ((if(navigationPage) dx > threshold else dx < -threshold) &&
+                kotlin.math.abs(dx) > 2 * kotlin.math.abs(event.rawY - swipeY)) {
+                val cancel = android.view.MotionEvent.obtain(event)
+                cancel.action = android.view.MotionEvent.ACTION_CANCEL
+                super.dispatchTouchEvent(cancel)
+                cancel.recycle()
+                pageGesture = false
+                showPage(!navigationPage)
+                return true
+            }
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean("navigationPage", navigationPage && !splitActive)
+        outState.putBoolean("pickingNavigation", targetRebindKey == "navigation_package")
+    }
+
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(PreferenceHelper.wrapWithCustomDpi(newBase))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState?.getBoolean("pickingNavigation") == true) targetRebindKey = "navigation_package"
         hideSystemUI()
 
         binding = ActivityMainBinding.inflate(layoutInflater)
@@ -181,6 +342,17 @@ class MainActivity : AppCompatActivity() {
         setupClockAndDate()
         setupTelemetryAndMedia()
         setupVehicleDisplay()
+        binding.navigationPane.setOnClickListener { openAppPicker("navigation_package") }
+        binding.accessWarning.setOnClickListener { showAccessChecklist() }
+        binding.navigationPane.setOnLongClickListener { openAppPicker("navigation_package"); true }
+        binding.exitSplit.setOnClickListener { returnToDashboard() }
+        binding.root.addOnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
+            if (r-l != oldR-oldL || b-t != oldB-oldT) sizeDashboard(r-l,b-t)
+        }
+        binding.appsDot.setOnClickListener { showPage(false) }
+        binding.navDot.setOnClickListener { showPage(true) }
+        binding.navDot.setOnLongClickListener { openAppPicker("navigation_package"); true }
+        showPage(savedInstanceState?.getBoolean("navigationPage") == true)
         setupCards()
         setupToggles()
         loadWeather()
@@ -194,17 +366,23 @@ class MainActivity : AppCompatActivity() {
         updateDateText()
         applyVehicleCustomizations()
         applyTelemetrySettings()
+        updateSplit(isInMultiWindowMode)
+        refreshAccessChecklist()
         renderCustomTiles()
 
         if (prefs.autoNightDimming) {
             brightnessHelper.applySunBasedDimming(weatherService.isNightTimeNow())
         }
 
+    }
+
+    override fun onStart() {
+        super.onStart()
         mediaSessionHelper.start()
         if (prefs.showSpeedometer && speedometerHelper.hasLocationPermission()) {
             speedometerHelper.start()
         }
-        syncFloatingMuteOverlay(promptIfMissing = !prefs.floatingMutePrompted)
+        if (!isInMultiWindowMode) FloatingMuteService.sync(this)
 
         val filter = IntentFilter().apply {
             addAction(WifiManager.WIFI_STATE_CHANGED_ACTION)
@@ -213,8 +391,9 @@ class MainActivity : AppCompatActivity() {
         registerReceiver(systemStateReceiver, filter)
     }
 
-    override fun onPause() {
-        super.onPause()
+    override fun onStop() {
+        super.onStop()
+
         mediaSessionHelper.stop()
         speedometerHelper.stop()
         try {
@@ -262,7 +441,7 @@ class MainActivity : AppCompatActivity() {
     private fun setupTelemetryAndMedia() {
         binding.speedometerContainer.setOnClickListener {
             if (!speedometerHelper.hasLocationPermission()) {
-                locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+                locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
             } else {
                 prefs.speedUnitMph = !prefs.speedUnitMph
                 renderSpeedometer()
@@ -367,8 +546,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderMediaState(state: MediaUiState) {
+        mediaState = state
         if (!state.hasActiveSession) {
-            binding.mediaControllerBar.visibility = View.GONE
+            binding.mediaControllerBar.visibility = if(splitActive) View.VISIBLE else View.GONE
+            binding.textMediaTitle.text = "Media"
+            binding.textMediaArtist.visibility = View.GONE
+            binding.btnMediaPlayPause.setImageResource(R.drawable.ic_media_play)
             return
         }
         binding.mediaControllerBar.visibility = View.VISIBLE
@@ -529,11 +712,7 @@ class MainActivity : AppCompatActivity() {
         checkAutoDimming.isChecked = prefs.autoNightDimming
         checkFloatingMute.isChecked = prefs.floatingMuteEnabled
 
-        btnEnableMediaAccess.text = if (mediaSessionHelper.hasNotificationAccess()) {
-            "🎵 Media Bar Connected (Tap to Configure)"
-        } else {
-            "🎵 Enable Headless Media Bar (Notification Access)"
-        }
+        btnEnableMediaAccess.text = "Permissions and feature access"
         textBootLaunchApp.text = "Auto-Launch on Cold Boot: ${prefs.bootLaunchLabel}"
 
         val sectionHeaders = listOf(
@@ -688,7 +867,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnEnableMediaAccess.setOnClickListener {
-            mediaSessionHelper.openNotificationAccessSettings()
+            showAccessChecklist()
         }
 
         val dialog = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar)
@@ -805,15 +984,9 @@ class MainActivity : AppCompatActivity() {
             prefs.autoNightDimming = checkAutoDimming.isChecked
             prefs.floatingMuteEnabled = checkFloatingMute.isChecked
 
-            if (prefs.floatingMuteEnabled && !Settings.canDrawOverlays(this)) {
-                openOverlayPermissionSettings()
-            } else {
-                FloatingMuteService.sync(this)
-            }
-
-            if (prefs.showSpeedometer && !speedometerHelper.hasLocationPermission()) {
-                locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
-            } else if (prefs.showSpeedometer) {
+            if (!splitActive) FloatingMuteService.sync(this)
+            refreshAccessChecklist()
+            if (prefs.showSpeedometer && speedometerHelper.hasLocationPermission()) {
                 speedometerHelper.start()
             } else {
                 speedometerHelper.stop()
@@ -1070,29 +1243,85 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun syncFloatingMuteOverlay(promptIfMissing: Boolean) {
-        FloatingMuteService.sync(this)
-        if (prefs.floatingMuteEnabled &&
-            !Settings.canDrawOverlays(this) &&
-            promptIfMissing
-        ) {
-            prefs.floatingMutePrompted = true
-            val builder = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Enable Floating Mute Pill?")
-                .setMessage(
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        "Allow 'Display over other apps' so a draggable Mute button stays accessible over Android Auto, CarPlay, and YouTube.\n\nOn Android 13+, if blocked as a restricted setting: open App Info → ⋮ → Allow restricted settings first."
-                    } else {
-                        "Allow 'Display over other apps' so a small draggable Mute button stays accessible over Android Auto, CarPlay, and YouTube."
-                    }
-                )
-                .setPositiveButton("Allow") { _, _ -> openOverlayPermissionSettings() }
-                .setNegativeButton("Not Now", null)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                builder.setNeutralButton("App Info") { _, _ -> openAppInfoSettings() }
+    private data class AccessRow(
+        val title: String,
+        val details: String,
+        val granted: Boolean,
+        val enabled: Boolean = true,
+        val request: () -> Unit
+    )
+
+    private var accessList: android.widget.LinearLayout? = null
+
+    private fun accessRows() = listOf(
+        AccessRow("Precise location", "Shows your GPS speed while DashFlow is visible.",
+            speedometerHelper.hasLocationPermission(), prefs.showSpeedometer) {
+            if (store.getBoolean("askedLocation", false) &&
+                !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)) {
+                openAppInfoSettings()
+            } else {
+                store.edit().putBoolean("askedLocation", true).apply()
+                locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION,
+                    Manifest.permission.ACCESS_FINE_LOCATION))
             }
-            builder.show()
+        },
+        AccessRow("Notification access", "Lets DashFlow read notifications to show track details and control playback.",
+            mediaSessionHelper.hasNotificationAccess()) { mediaSessionHelper.openNotificationAccessSettings() },
+        AccessRow("Modify system settings", "Lets brightness controls change the device display brightness.",
+            Settings.System.canWrite(this)) { brightnessHelper.requestWriteSettingsPermissionIfNeeded() },
+        AccessRow("Display over other apps", "Keeps the floating mute button available over other apps.",
+            Settings.canDrawOverlays(this), prefs.floatingMuteEnabled) { openOverlayPermissionSettings() }
+    )
+
+    private fun refreshAccessChecklist() {
+        val rows = accessRows()
+        val missing = rows.count { it.enabled && !it.granted }
+        binding.accessWarning.visibility = if (missing > 0) View.VISIBLE else View.GONE
+        binding.accessWarning.contentDescription = "Review permissions. Missing access for $missing features."
+        val list = accessList ?: return
+        list.removeAllViews()
+        val inset = (resources.displayMetrics.density * 12).roundToInt()
+        for (row in rows) {
+            val status = when {
+                row.granted -> "Granted"
+                !row.enabled -> "Feature off"
+                else -> "Grant access"
+            }
+            val item = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                setPadding(inset, inset, inset, inset)
+                if (!row.granted) {
+                    isFocusable = true
+                    setOnClickListener { row.request() }
+                }
+            }
+            item.addView(TextView(this).apply {
+                text = "${row.title}  ·  $status"
+                textSize = 16f
+                setTextColor(Color.parseColor(if (row.granted) "#80DABF" else "#91C3FF"))
+            })
+            item.addView(TextView(this).apply {
+                text = row.details
+                textSize = 14f
+                setTextColor(Color.parseColor("#D5DDEA"))
+            })
+            list.addView(item)
         }
+    }
+
+    private fun showAccessChecklist() {
+        val list = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+        }
+        accessList = list
+        refreshAccessChecklist()
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Permissions and feature access")
+            .setView(android.widget.ScrollView(this).apply { addView(list) })
+            .setNeutralButton("App info") { _, _ -> openAppInfoSettings() }
+            .setPositiveButton("Done", null)
+            .setOnDismissListener { accessList = null }
+            .show()
     }
 
     private fun openAppInfoSettings() {
@@ -1281,6 +1510,6 @@ class MainActivity : AppCompatActivity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        // As a Home Launcher, do not exit on back press
+        if (splitActive) returnToDashboard() else if (navigationPage) showPage(false)
     }
 }

@@ -17,6 +17,18 @@
         <ImageView android:id="@+id/imageCar" android:layout_width="match_parent" android:layout_height="match_parent" android:adjustViewBounds="true" android:clickable="true" android:contentDescription="Car Dashboard Display" android:focusable="true" android:scaleType="fitCenter" android:src="@drawable/car_swift" />
     </FrameLayout>
     <LinearLayout android:id="@+id/vehicleInfoContainer" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="4dp" android:layout_marginEnd="@dimen/panel_gap" android:layout_marginBottom="6dp" android:background="?attr/selectableItemBackground" android:clickable="true" android:focusable="true" android:gravity="center" android:orientation="horizontal" android:paddingTop="2dp" android:paddingBottom="2dp" app:layout_constraintBottom_toTopOf="@+id/mediaControllerBar" app:layout_constraintEnd_toStartOf="@+id/guidelineCenter" app:layout_constraintStart_toStartOf="parent" app:layout_goneMarginBottom="6dp">
+        <TextView
+            android:id="@+id/exitSplit"
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:background="@drawable/bg_toggle_pill"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="Home"
+            android:fontFamily="sans-serif-medium"
+            android:textColor="#88BEFF"
+            android:textSize="15sp"
+            android:visibility="gone" />
         <TextView android:id="@+id/textVehicleName" android:layout_width="wrap_content" android:layout_height="wrap_content" android:ellipsize="end" android:fontFamily="sans-serif-medium" android:letterSpacing="0.08" android:maxLines="1" android:textColor="#C5D0E6" android:textSize="@dimen/vehicle_name_text_size" android:textStyle="bold" tools:text="HATCHBACK" android:maxWidth="220dp" android:paddingTop="3dp" android:paddingBottom="3dp" />
         <TextView android:id="@+id/textLicensePlate" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:background="@drawable/bg_license_plate" android:gravity="center" android:letterSpacing="0.06" android:paddingStart="7dp" android:paddingEnd="7dp" android:textColor="#1A202C" android:textSize="12sp" android:textStyle="bold" android:visibility="gone" tools:text="ABC 1234" tools:visibility="visible" android:maxWidth="140dp" android:maxLines="1" android:ellipsize="end" android:paddingTop="3dp" android:paddingBottom="3dp" />
         <ImageView android:layout_width="19dp" android:layout_height="19dp" android:src="@drawable/ic_edit" android:id="@+id/editBadge" android:layout_marginStart="10dp" android:contentDescription="Customize dashboard" />
@@ -79,5 +91,20 @@
                 </LinearLayout>
             </LinearLayout>
         </LinearLayout>
+        <TextView android:gravity="center" android:padding="16dp" android:textColor="@color/text_primary" android:textSize="19sp" android:focusable="true" android:id="@+id/navigationPane" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="2" android:background="@drawable/bg_card_frosted_square" android:visibility="gone" />
+        <FrameLayout android:layout_width="match_parent" android:layout_height="36dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="32dp" android:gravity="center"><TextView android:id="@+id/appsDot" android:layout_width="42dp" android:layout_height="match_parent" android:gravity="center" android:text="•" android:textSize="17sp" android:contentDescription="Apps page" android:focusable="true" android:clickable="true" /><TextView android:id="@+id/navDot" android:layout_width="42dp" android:layout_height="match_parent" android:gravity="center" android:text="•" android:textSize="17sp" android:contentDescription="Navigation page" android:focusable="true" android:clickable="true" /></LinearLayout>
+            <TextView
+                android:id="@+id/accessWarning"
+                android:layout_width="48dp"
+                android:layout_height="match_parent"
+                android:layout_gravity="end"
+                android:gravity="center"
+                android:text="⚠︎"
+                android:textColor="#FFBE62"
+                android:textSize="20sp"
+                android:focusable="true"
+                android:visibility="gone" />
+        </FrameLayout>
     </LinearLayout>
 </androidx.constraintlayout.widget.ConstraintLayout>

@@ -32,6 +32,47 @@ public class ContourTest {
         a=Robolectric.buildActivity(MainActivity.class).setup().get();
     }
     private String label(int id){return ((TextView)a.findViewById(id)).getText().toString();}
+    @Test public void navigationPageKeepsControlsAndSwitchesBack() {
+        a.findViewById(R.id.navDot).performClick();
+        assertEquals(View.VISIBLE, a.findViewById(R.id.navigationPane).getVisibility());
+        a.onMultiWindowModeChanged(true, a.getResources().getConfiguration());
+        assertEquals(View.GONE, a.findViewById(R.id.rightPanelContainer).getVisibility());
+        assertEquals(View.VISIBLE, a.findViewById(R.id.mediaControllerBar).getVisibility());
+        assertEquals(View.VISIBLE, a.findViewById(R.id.exitSplit).getVisibility());
+        assertEquals(View.GONE, a.findViewById(R.id.textVehicleName).getVisibility());
+        ReflectionHelpers.callInstanceMethod(a, "sizeDashboard",
+            ReflectionHelpers.ClassParameter.from(int.class, 195),
+            ReflectionHelpers.ClassParameter.from(int.class, 270));
+        assertEquals(View.GONE, a.findViewById(R.id.textDayDate).getVisibility());
+        assertEquals(View.GONE, a.findViewById(R.id.rowTopCards).getVisibility());
+        assertEquals(View.VISIBLE, a.findViewById(R.id.togglesContainer).getVisibility());
+        androidx.constraintlayout.widget.ConstraintLayout.LayoutParams params =
+            (androidx.constraintlayout.widget.ConstraintLayout.LayoutParams) a.findViewById(R.id.guidelineCenter).getLayoutParams();
+        assertEquals(1f, params.guidePercent, 0.001f);
+        a.onMultiWindowModeChanged(false, a.getResources().getConfiguration());
+        assertEquals(View.VISIBLE, a.findViewById(R.id.rightPanelContainer).getVisibility());
+        assertEquals(View.GONE, a.findViewById(R.id.exitSplit).getVisibility());
+        assertEquals(View.GONE, a.findViewById(R.id.navigationPane).getVisibility());
+        assertEquals(View.VISIBLE, a.findViewById(R.id.rowTopCards).getVisibility());
+    }
+    @Test public void navigationAlwaysAsksEvenWithOldSelection() {
+        a.getSharedPreferences("swift_launcher_prefs", 0).edit()
+            .putString("navigation_package", "example.maps").putString("navigation_label", "Maps").apply();
+        a.findViewById(R.id.navDot).performClick();
+        assertEquals("Choose navigation app",label(R.id.navigationPane));
+        a.findViewById(R.id.navigationPane).performClick();
+        assertEquals(AppDrawerActivity.ACTION_PICK_APP, Shadows.shadowOf(a).getNextStartedActivityForResult().intent.getAction());
+    }
+
+    @Test public void warningOpensAccessChecklist() {
+        assertEquals(View.VISIBLE, a.findViewById(R.id.accessWarning).getVisibility());
+        a.findViewById(R.id.accessWarning).performClick();
+        LinearLayout list = ReflectionHelpers.getField(a, "accessList");
+        assertEquals(4,list.getChildCount());
+        assertFalse(list.getChildAt(0).isClickable());
+        assertTrue(list.getChildAt(1).isClickable());
+    }
+
     @Test public void speedExpires(){
         SpeedometerHelper helper=ReflectionHelpers.getField(a,"speedometerHelper");
         LocationListener listener=ReflectionHelpers.getField(helper,"locationListener");
