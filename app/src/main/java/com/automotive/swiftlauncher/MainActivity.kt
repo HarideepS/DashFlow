@@ -107,10 +107,8 @@ class MainActivity : AppCompatActivity() {
                     }
                 } else if(targetRebindKey == "navigation_package") {
                     targetRebindKey=null
-                    store.edit().putString("navigation_package",selectedPkg)
-                        .putString("navigation_label",selectedLabel ?: selectedPkg)
-                        .apply()
                     showPage(true)
+                    pendingNavigation = selectedPkg
                 } else if (targetRebindKey == PreferenceHelper.KEY_BOOT_LAUNCH_PKG) {
                     targetRebindKey = null
                     bootPicked?.invoke(selectedPkg, selectedLabel ?: selectedPkg)
@@ -133,11 +131,11 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.RequestMultiplePermissions()
     ) { granted ->
         if (granted[Manifest.permission.ACCESS_FINE_LOCATION] == true) {
-            speedometerHelper.start()
-            Toast.makeText(this, "GPS Speedometer active", Toast.LENGTH_SHORT).show()
+            if (prefs.showSpeedometer) speedometerHelper.start()
         } else {
             Toast.makeText(this, "Location permission needed for live GPS speed", Toast.LENGTH_SHORT).show()
         }
+        refreshAccessChecklist()
     }
 
     private val systemStateReceiver = object : BroadcastReceiver() {
@@ -164,13 +162,21 @@ class MainActivity : AppCompatActivity() {
         binding.appsDot.setTextColor(Color.WHITE)
         binding.navDot.isSelected = navigation
         binding.appsDot.isSelected = !navigation
-        val name = store.getString("navigation_label", null)
-        binding.navigationPane.text = if (name == null) "Choose navigation app" else "Split screen with $name"
+        binding.navigationPane.text = "Choose navigation app"
     }
 
-    private fun launchSplit() {
-        val pkg = store.getString("navigation_package", null)
-        val intent = pkg?.let { packageManager.getLaunchIntentForPackage(it) }
+    // Launch after the picker has returned focus to our task.
+    private var pendingNavigation: String? = null
+
+    override fun onPostResume() {
+        super.onPostResume()
+        val selected = pendingNavigation ?: return
+        pendingNavigation = null
+        launchSplit(selected)
+    }
+
+    private fun launchSplit(pkg: String) {
+        val intent = packageManager.getLaunchIntentForPackage(pkg)
         if (intent == null || pkg == packageName) {
             openAppPicker("navigation_package")
             return
@@ -336,7 +342,8 @@ class MainActivity : AppCompatActivity() {
         setupClockAndDate()
         setupTelemetryAndMedia()
         setupVehicleDisplay()
-        binding.navigationPane.setOnClickListener { launchSplit() }
+        binding.navigationPane.setOnClickListener { openAppPicker("navigation_package") }
+        binding.accessWarning.setOnClickListener { showAccessChecklist() }
         binding.navigationPane.setOnLongClickListener { openAppPicker("navigation_package"); true }
         binding.exitSplit.setOnClickListener { returnToDashboard() }
         binding.root.addOnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
@@ -360,6 +367,7 @@ class MainActivity : AppCompatActivity() {
         applyVehicleCustomizations()
         applyTelemetrySettings()
         updateSplit(isInMultiWindowMode)
+        refreshAccessChecklist()
         renderCustomTiles()
 
         if (prefs.autoNightDimming) {
@@ -374,7 +382,7 @@ class MainActivity : AppCompatActivity() {
         if (prefs.showSpeedometer && speedometerHelper.hasLocationPermission()) {
             speedometerHelper.start()
         }
-        if (!isInMultiWindowMode) syncFloatingMuteOverlay(promptIfMissing = !prefs.floatingMutePrompted)
+        if (!isInMultiWindowMode) FloatingMuteService.sync(this)
 
         val filter = IntentFilter().apply {
             addAction(WifiManager.WIFI_STATE_CHANGED_ACTION)
@@ -704,11 +712,7 @@ class MainActivity : AppCompatActivity() {
         checkAutoDimming.isChecked = prefs.autoNightDimming
         checkFloatingMute.isChecked = prefs.floatingMuteEnabled
 
-        btnEnableMediaAccess.text = if (mediaSessionHelper.hasNotificationAccess()) {
-            "🎵 Media Bar Connected (Tap to Configure)"
-        } else {
-            "🎵 Enable Headless Media Bar (Notification Access)"
-        }
+        btnEnableMediaAccess.text = "Permissions and feature access"
         textBootLaunchApp.text = "Auto-Launch on Cold Boot: ${prefs.bootLaunchLabel}"
 
         val sectionHeaders = listOf(
@@ -863,7 +867,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnEnableMediaAccess.setOnClickListener {
-            mediaSessionHelper.openNotificationAccessSettings()
+            showAccessChecklist()
         }
 
         val dialog = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar)
@@ -980,15 +984,9 @@ class MainActivity : AppCompatActivity() {
             prefs.autoNightDimming = checkAutoDimming.isChecked
             prefs.floatingMuteEnabled = checkFloatingMute.isChecked
 
-            if (prefs.floatingMuteEnabled && !Settings.canDrawOverlays(this)) {
-                openOverlayPermissionSettings()
-            } else {
-                FloatingMuteService.sync(this)
-            }
-
-            if (prefs.showSpeedometer && !speedometerHelper.hasLocationPermission()) {
-                locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
-            } else if (prefs.showSpeedometer) {
+            if (!splitActive) FloatingMuteService.sync(this)
+            refreshAccessChecklist()
+            if (prefs.showSpeedometer && speedometerHelper.hasLocationPermission()) {
                 speedometerHelper.start()
             } else {
                 speedometerHelper.stop()
@@ -1245,29 +1243,85 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun syncFloatingMuteOverlay(promptIfMissing: Boolean) {
-        FloatingMuteService.sync(this)
-        if (prefs.floatingMuteEnabled &&
-            !Settings.canDrawOverlays(this) &&
-            promptIfMissing
-        ) {
-            prefs.floatingMutePrompted = true
-            val builder = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Enable Floating Mute Pill?")
-                .setMessage(
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        "Allow 'Display over other apps' so a draggable Mute button stays accessible over Android Auto, CarPlay, and YouTube.\n\nOn Android 13+, if blocked as a restricted setting: open App Info → ⋮ → Allow restricted settings first."
-                    } else {
-                        "Allow 'Display over other apps' so a small draggable Mute button stays accessible over Android Auto, CarPlay, and YouTube."
-                    }
-                )
-                .setPositiveButton("Allow") { _, _ -> openOverlayPermissionSettings() }
-                .setNegativeButton("Not Now", null)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                builder.setNeutralButton("App Info") { _, _ -> openAppInfoSettings() }
+    private data class AccessRow(
+        val title: String,
+        val details: String,
+        val granted: Boolean,
+        val enabled: Boolean = true,
+        val request: () -> Unit
+    )
+
+    private var accessList: android.widget.LinearLayout? = null
+
+    private fun accessRows() = listOf(
+        AccessRow("Precise location", "Shows your GPS speed while DashFlow is visible.",
+            speedometerHelper.hasLocationPermission(), prefs.showSpeedometer) {
+            if (store.getBoolean("askedLocation", false) &&
+                !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)) {
+                openAppInfoSettings()
+            } else {
+                store.edit().putBoolean("askedLocation", true).apply()
+                locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION,
+                    Manifest.permission.ACCESS_FINE_LOCATION))
             }
-            builder.show()
+        },
+        AccessRow("Notification access", "Lets DashFlow read notifications to show track details and control playback.",
+            mediaSessionHelper.hasNotificationAccess()) { mediaSessionHelper.openNotificationAccessSettings() },
+        AccessRow("Modify system settings", "Lets brightness controls change the device display brightness.",
+            Settings.System.canWrite(this)) { brightnessHelper.requestWriteSettingsPermissionIfNeeded() },
+        AccessRow("Display over other apps", "Keeps the floating mute button available over other apps.",
+            Settings.canDrawOverlays(this), prefs.floatingMuteEnabled) { openOverlayPermissionSettings() }
+    )
+
+    private fun refreshAccessChecklist() {
+        val rows = accessRows()
+        val missing = rows.count { it.enabled && !it.granted }
+        binding.accessWarning.visibility = if (missing > 0) View.VISIBLE else View.GONE
+        binding.accessWarning.contentDescription = "Review permissions. Missing access for $missing features."
+        val list = accessList ?: return
+        list.removeAllViews()
+        val inset = (resources.displayMetrics.density * 12).roundToInt()
+        for (row in rows) {
+            val status = when {
+                row.granted -> "Granted"
+                !row.enabled -> "Feature off"
+                else -> "Grant access"
+            }
+            val item = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                setPadding(inset, inset, inset, inset)
+                if (!row.granted) {
+                    isFocusable = true
+                    setOnClickListener { row.request() }
+                }
+            }
+            item.addView(TextView(this).apply {
+                text = "${row.title}  ·  $status"
+                textSize = 16f
+                setTextColor(Color.parseColor(if (row.granted) "#80DABF" else "#91C3FF"))
+            })
+            item.addView(TextView(this).apply {
+                text = row.details
+                textSize = 14f
+                setTextColor(Color.parseColor("#D5DDEA"))
+            })
+            list.addView(item)
         }
+    }
+
+    private fun showAccessChecklist() {
+        val list = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+        }
+        accessList = list
+        refreshAccessChecklist()
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Permissions and feature access")
+            .setView(android.widget.ScrollView(this).apply { addView(list) })
+            .setNeutralButton("App info") { _, _ -> openAppInfoSettings() }
+            .setPositiveButton("Done", null)
+            .setOnDismissListener { accessList = null }
+            .show()
     }
 
     private fun openAppInfoSettings() {
