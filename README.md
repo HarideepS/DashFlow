@@ -12,6 +12,28 @@ https://github.com/user-attachments/assets/0e4b9725-0ec9-4caf-9f2b-23ef41c88623
 
 **Updating from Contour 1.0.8?** Install over the existing app to keep your settings. DashFlow 1.0.7 and earlier and the separate map preview use different package IDs and keep their own settings.
 
+## Screenshots
+
+| | |
+|:---:|:---:|
+| [![Home and quick controls](assets/screenshots/home.png)](assets/screenshots/home.png)<br>**Home and quick controls** | [![Navigation app chooser shortcut](assets/screenshots/navigation.png)](assets/screenshots/navigation.png)<br>**Navigation app chooser shortcut** |
+| [![Google Maps with media controls (50/50)](assets/screenshots/split-even.png)](assets/screenshots/split-even.png)<br>**Google Maps with media controls (50/50)** | [![More room for Maps (30/70)](assets/screenshots/split-wide.png)](assets/screenshots/split-wide.png)<br>**More room for Maps (30/70)** |
+| [![Zero-Plug Cockpit with GPS and G-load](assets/screenshots/zero-plug.png)](assets/screenshots/zero-plug.png)<br>**Zero-Plug Cockpit with GPS and G-load** | [![OBD-II Cockpit with simulated data](assets/screenshots/obd-simulator.png)](assets/screenshots/obd-simulator.png)<br>**OBD-II Cockpit with simulated data** |
+
+The Maps previews were edited to hide location details. Available split sizes depend on your device.
+
+<details>
+<summary><strong>More screenshots of customization, apps, OBD-II setup and permissions</strong></summary>
+
+| | |
+|:---:|:---:|
+| [![Vehicle presets and custom photos](assets/screenshots/vehicle.png)](assets/screenshots/vehicle.png)<br>**Vehicle presets and custom photos** | [![Display size and accent colors](assets/screenshots/appearance.png)](assets/screenshots/appearance.png)<br>**Display size and accent colors** |
+| [![GPS speed and driving options](assets/screenshots/driving.png)](assets/screenshots/driving.png)<br>**GPS speed and driving options** | [![Mute overlay and startup app](assets/screenshots/system.png)](assets/screenshots/system.png)<br>**Mute overlay and startup app** |
+| [![All apps](assets/screenshots/apps.png)](assets/screenshots/apps.png)<br>**All apps** | [![Hidden apps](assets/screenshots/hidden.png)](assets/screenshots/hidden.png)<br>**Hidden apps** |
+| [![Bluetooth OBD-II setup](assets/screenshots/obd-setup.png)](assets/screenshots/obd-setup.png)<br>**Bluetooth OBD-II setup** | [![Permissions and feature access](assets/screenshots/permissions.png)](assets/screenshots/permissions.png)<br>**Permissions and feature access** |
+
+</details>
+
 ## New in 1.1.0
 
 ### Split-screen navigation
