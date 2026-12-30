@@ -4,7 +4,7 @@ DashFlow is an open-source launcher for Android 8.0+ head units. Keep music and 
 
 [![Download Latest APK](https://img.shields.io/badge/Download_Latest_APK-00C853?style=for-the-badge&logo=android&logoColor=white)](https://github.com/HarideepS/DashFlow/releases/latest/download/DashFlow-latest.apk)
 
-[**DashFlow 1.1.0 trailer**](https://github.com/HarideepS/DashFlow/releases/download/contour-1.1.0/DashFlow-1.1.0-Trailer-v2.mp4) (MP4, 6.9 MB)
+https://github.com/user-attachments/assets/b6ebe8af-4c98-4068-a665-93c8d2a8c06c
 
 [License](LICENSE) · [Release notes](https://github.com/HarideepS/DashFlow/releases/latest) · [Report an issue](https://github.com/HarideepS/DashFlow/issues)
 
