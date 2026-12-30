@@ -1,27 +1,57 @@
-# DashFlow Contour
+# DashFlow 1.1.0 · Contour
 
-An open-source launcher for Android 8.0+ head units. Customize the vehicle, keep three shortcuts within reach and hide apps you rarely use. Designed with 1–2 GB devices in mind.
+DashFlow is an open-source launcher for Android 8.0+ head units. Keep music and quick controls beside your navigation app, or open Cockpit for live gauges. One APK includes both views.
 
 [![Download Latest APK](https://img.shields.io/badge/Download_Latest_APK-00C853?style=for-the-badge&logo=android&logoColor=white)](https://github.com/HarideepS/DashFlow/releases/latest/download/DashFlow-latest.apk)
 
 [License](LICENSE) · [Release notes](https://github.com/HarideepS/DashFlow/releases/latest) · [Report an issue](https://github.com/HarideepS/DashFlow/issues)
 
-Download the APK directly. No GitHub account or ZIP extraction is required. Open DashFlow Contour from your app drawer before choosing it as your default Home app.
+[Download the 1.1.0 APK](https://github.com/HarideepS/DashFlow/releases/download/contour-1.1.0/DashFlow-1.1.0.apk) directly without a GitHub account. Open **DashFlow Contour** from the app drawer to try it before setting it as Home.
 
-**Upgrading from v1.0.7 or earlier?** Contour uses the package `com.automotive.swiftlauncher.contour` and installs alongside the original DashFlow app. Its preferences are separate. Android Auto and Apple CarPlay shortcuts require compatible apps already installed on the unit.
+**Updating from Contour 1.0.8?** Install over the existing app to keep your settings. DashFlow 1.0.7 and earlier and the separate map preview use different package IDs and keep their own settings.
+
+## New in 1.1.0
+
+### Split-screen navigation
+
+1. Swipe left across the app tiles or tap the second dot. Tap **Choose navigation app** and pick an installed app such as Google Maps, Waze or Radarbot. DashFlow asks every time.
+2. On supported Android 12L+ devices, DashFlow requests a side-by-side launch. If needed, use **Recents → Split screen** and select the other app. Android controls the divider and available ratios.
+3. Drag the divider to give navigation more room. DashFlow keeps speed, playback and quick controls on its side. Narrow windows hide the date, weather and track text as space runs out. The floating mute button steps aside during the split.
+4. Tap **Home** on the DashFlow side. On Android 14+ this requests full screen. If the split stays open, drag the divider across the navigation app. End active guidance in that app.
+
+**Offline driving** uses maps saved in the selected app on the same device. In Google Maps, download an area covering the whole drive before leaving Wi-Fi. The Pixel preview was tested with airplane mode on and Wi-Fi off. Offline routing and alerts depend on the selected app, its plan and coverage.
+
+### Virtual Cockpit
+
+Tap the gauge icon beside the clock. Tap the center display to switch between trip information and the compass. **Exit Cockpit** restores your vehicle view.
+
+- **Zero-Plug** uses GPS and motion sensors for speed and G-load. Available readings depend on the sensors in your device.
+- **OBD-II** uses a compatible Bluetooth Classic ELM327 adapter. Pair it in Android, tap the Cockpit status control, select OBD-II and choose the paired adapter. Grant Bluetooth access when prompted.
+- **Telemetry** includes ECU speed, live and peak RPM, coolant temperature, voltage, throttle, engine load, intake temperature, engine run time and estimated fuel economy where supported. The gear label requires a fresh reported gear. Missing or stale readings show dashes.
+- **Diagnostics** show the check-engine indicator and stored fault codes. Reading codes leaves them intact.
+- **Simulator** lets you preview the gauges with synthetic data before connecting an adapter. Physical adapter compatibility and performance on low-memory units still need field testing.
+
+### Permissions and media
+
+Tap the amber **!** badge beside the page dots to see how many enabled features need access. Tap an ungranted row and approve it in Android. The checklist refreshes when you return. You can reopen it under **Permissions and feature access** in launcher settings.
+
+| Access | What DashFlow uses it for |
+| --- | --- |
+| Precise location | GPS speed while the dashboard is visible |
+| Notification access | Track details and playback controls |
+| Modify system settings | Device brightness |
+| Display over other apps | Floating mute button |
+
+Bluetooth audio metadata can also appear when the head unit broadcasts compatible AVRCP updates. OBD-II Bluetooth access is requested separately during adapter setup.
+
+## Everyday controls
 
 ![Contour dashboard with a WagonR and active media controls](assets/contour-wagonr.png)
 
-- **All Apps** — Hold an icon to hide it. Under **Hidden apps**, tap to launch or hold to restore. Search stays within the selected tab. Hiding only filters the drawer. It leaves pinned shortcuts and boot assignments intact.
-- **Vehicle** — Tap the car or pencil to choose Swift, WagonR, Dzire, Bolero, a silhouette or your own photo. The three new WebP illustrations were AI-generated. Custom names are preserved.
-- **Settings** — Hold Settings to open Vehicle, Appearance, Driving or System. The launcher uses one dashboard configuration. Cancel discards pending changes, including the photo and boot app.
-- **Controls** — Unavailable or stale GPS speed displays as `--`. Brightness and mute labels reflect the current state. The dock stays in place as the media bar opens or closes.
-
-[See the Hidden apps preview](assets/contour-hidden-apps.png) · [Report an issue](https://github.com/HarideepS/DashFlow/issues)
-
-**Testing on a head unit?** While parked, try a cold start, a media session and your usual shortcuts. Please share your unit model, Android version, RAM, resolution and what got in your way. Hide personal details such as registration numbers and locations before sharing screenshots. Local tests use Robolectric on API 27. Run them with `./gradlew :app:testDebugUnitTest --no-configuration-cache`.
-
----
+- **Shortcuts** — Hold any of the three main tiles to assign an app. Android Auto and Apple CarPlay shortcuts require compatible software on your unit.
+- **All Apps** — Hold an icon to hide it. Under **Hidden apps**, tap to launch or hold to restore. Search stays within the selected tab. Pinned shortcuts and boot assignments still work. [Preview the drawer](assets/contour-hidden-apps.png)
+- **Dashboard** — Tap the car or pencil to personalize it. Hold Settings to open Vehicle, Appearance, Driving or System. Cancel discards pending changes.
+- **Feedback** — Please include your device model, Android version, RAM, resolution and the steps to reproduce the issue. Remove personal details from screenshots. [Report an issue](https://github.com/HarideepS/DashFlow/issues)
 
 ## Install DashFlow
 
@@ -46,17 +76,10 @@ If you downloaded directly in the browser on your head unit/tablet/phone, just t
 3. Select **DashFlow Contour**.
 4. Press the Home button — your custom OEM cockpit is now live!
 
-> **Android 13+ Sideload Tip ("App was denied access / Restricted setting"):**  
-> On Android 13, 14, and 15 phones/tablets, sideloaded APKs block **Display over other apps** (Floating Mute Pill) and **Notification access** (Media Bar) by default. To unlock them in 5 seconds:  
-> Open **Settings → Apps → See all apps → DashFlow → tap `⋮` (top-right) → Allow restricted settings**, then re-enable the permission. *(Android 8.1–12 head units do not have this restriction.)*
+## Performance and testing
 
----
+DashFlow uses native Android views and delegates navigation to installed apps. It is designed for 1–2 GB head units. Actual memory use depends on the device and the apps running beside it.
 
-## 🧠 Architecture & Zero-Bloat Engineering
-
-Most aftermarket head-unit launchers trigger Android's **Low Memory Killer (LMK)** during heavy navigation or CarPlay/Android Auto streaming because they embed WebViews, heavy animation loops, or bloated SDKs. DashFlow takes a strict constraint-first approach:
-
-* **Pure Native Views (`ConstraintLayout` + ViewBinding + Vector Drawables)**: No Jetpack Compose runtime, no Flutter engine, no WebViews, and zero analytics or Google Play Services SDKs.
 * **Memory-Safe Custom Media**: User-uploaded car photos are downsampled via `inJustDecodeBounds` / `inSampleSize` before decoding, keeping footprint lean even on 1GB RAM hardware.
 * **Verify Memory Footprint Yourself**: Connect your head unit or tablet/phone via ADB and inspect resident PSS memory:
   ```bash
@@ -80,7 +103,7 @@ Tap the car image or the vehicle badge at any time (or long-press the **Settings
 
 ### 3. 🎵 Headless Media Controller (`MediaSessionManager`)
 * Reads active playback sessions from Spotify, YouTube Music, Poweramp, etc. via a lightweight `NotificationListenerService`.
-* Automatically appears above the quick controls bar only while media is active, providing blind-touch-friendly **Previous**, **Play/Pause**, and **Next** buttons plus hardware media-key support (`KEYCODE_MEDIA_*`).
+* Automatically appears above the quick controls bar while media is active and throughout split screen, providing blind-touch-friendly **Previous**, **Play/Pause**, and **Next** buttons plus hardware media-key support (`KEYCODE_MEDIA_*`).
 
 ### 4. ⛅ Offline-First Weather & Sunrise/Sunset Auto-Dimming
 * **Live Weather Pill**: Resolves any configured city name automatically via Open-Meteo's free Geocoding + Forecast APIs (no API key required), caches the last reading in `SharedPreferences`, and falls back silently when driving offline.
@@ -105,6 +128,7 @@ Tap the car image or the vehicle badge at any time (or long-press the **Settings
 ```bash
 git clone https://github.com/HarideepS/DashFlow.git
 cd DashFlow
+./gradlew testDebugUnitTest
 ./gradlew assembleDebug   # or .\gradlew assembleDebug on Windows
 ```
 The compiled APK will be generated at `app/build/outputs/apk/debug/app-debug.apk`.
@@ -121,4 +145,4 @@ The compiled APK will be generated at `app/build/outputs/apk/debug/app-debug.apk
 
 * Contributions are welcome! Read [CONTRIBUTING.md](CONTRIBUTING.md) for architecture guidelines and good first issues.
 * Licensed under the **[MIT License](LICENSE)**.
-* Initial prototype & iterative development powered by Google Antigravity.
+* Built with OpenAI Codex and Google Antigravity.
