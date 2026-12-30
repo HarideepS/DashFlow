@@ -7,6 +7,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ActivityInfo
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -194,11 +195,68 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateSplit(active: Boolean) {
+        val leaving = splitActive && !active
         splitActive = active
+        if (leaving) showPage(false)
+        val orientation = if (active) ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        if (requestedOrientation != orientation) requestedOrientation = orientation
+        binding.exitSplit.visibility = if (active) View.VISIBLE else View.GONE
+        binding.textVehicleName.visibility = if (active) View.GONE else View.VISIBLE
+        binding.editBadge.visibility = if (active) View.GONE else View.VISIBLE
+        binding.vehicleInfoContainer.isClickable = !active
+        if (active) {
+            binding.textLicensePlate.visibility = View.GONE
+            stopService(Intent(this, FloatingMuteService::class.java))
+        } else if (leaving) {
+            applyVehicleCustomizations()
+            FloatingMuteService.sync(this)
+        }
+        sizeDashboard(binding.root.width, binding.root.height)
         binding.rightPanelContainer.visibility = if (active) View.GONE else View.VISIBLE
         binding.guidelineCenter.setGuidelinePercent(if (active) 1f else 0.58f)
         binding.playingBars.visibility = if (active) View.GONE else View.VISIBLE
         renderMediaState(mediaState)
+    }
+
+    private fun sizeDashboard(width: Int, height: Int) {
+        val density = resources.displayMetrics.density
+        val narrow = splitActive && width / density < 365
+        val short = splitActive && height / density < 310
+        with(binding) {
+            textDayDate.visibility = if (narrow) View.GONE else View.VISIBLE
+            weatherContainer.visibility = if (short || narrow) View.GONE else View.VISIBLE
+            textClock.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,
+                if (narrow) 27f * density else resources.getDimension(R.dimen.clock_text_size))
+            val showTitle = !narrow || width / density >= 300
+            mediaTrackInfo.visibility = if (showTitle) View.VISIBLE else View.GONE
+            mediaControllerBar.gravity = android.view.Gravity.CENTER
+            for (button in listOf(btnMediaPrev, btnMediaNext)) {
+                val params = button.layoutParams
+                val buttonWidth = ((if (narrow) 42 else 52) * density).roundToInt()
+                if (params.width != buttonWidth) {
+                    params.width = buttonWidth
+                    button.layoutParams = params
+                }
+            }
+        }
+    }
+
+    private fun returnToDashboard() {
+        showPage(false)
+        if (!isInMultiWindowMode) return
+        if (Build.VERSION.SDK_INT >= 34) {
+            try {
+                requestFullscreenMode(Activity.FULLSCREEN_MODE_REQUEST_ENTER, null)
+            } catch (_: IllegalStateException) {
+                // Some window managers require a manual divider gesture.
+            }
+        }
+        binding.root.postDelayed({
+            if (!isDestroyed && isInMultiWindowMode) {
+                Toast.makeText(this, "Drag the divider across Maps to expand DashFlow.", Toast.LENGTH_LONG).show()
+            }
+        }, 900)
     }
 
     private var swipeX = 0f
@@ -234,7 +292,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putBoolean("navigationPage",navigationPage)
+        outState.putBoolean("navigationPage", navigationPage && !splitActive)
         outState.putBoolean("pickingNavigation", targetRebindKey == "navigation_package")
     }
 
@@ -280,6 +338,10 @@ class MainActivity : AppCompatActivity() {
         setupVehicleDisplay()
         binding.navigationPane.setOnClickListener { launchSplit() }
         binding.navigationPane.setOnLongClickListener { openAppPicker("navigation_package"); true }
+        binding.exitSplit.setOnClickListener { returnToDashboard() }
+        binding.root.addOnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
+            if (r-l != oldR-oldL || b-t != oldB-oldT) sizeDashboard(r-l,b-t)
+        }
         binding.appsDot.setOnClickListener { showPage(false) }
         binding.navDot.setOnClickListener { showPage(true) }
         binding.navDot.setOnLongClickListener { openAppPicker("navigation_package"); true }
@@ -291,13 +353,13 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        updateSplit(isInMultiWindowMode)
         hideSystemUI()
         updateWifiState()
         updateVolumeState()
         updateDateText()
         applyVehicleCustomizations()
         applyTelemetrySettings()
+        updateSplit(isInMultiWindowMode)
         renderCustomTiles()
 
         if (prefs.autoNightDimming) {
@@ -312,7 +374,7 @@ class MainActivity : AppCompatActivity() {
         if (prefs.showSpeedometer && speedometerHelper.hasLocationPermission()) {
             speedometerHelper.start()
         }
-        syncFloatingMuteOverlay(promptIfMissing = !prefs.floatingMutePrompted)
+        if (!isInMultiWindowMode) syncFloatingMuteOverlay(promptIfMissing = !prefs.floatingMutePrompted)
 
         val filter = IntentFilter().apply {
             addAction(WifiManager.WIFI_STATE_CHANGED_ACTION)
@@ -1394,6 +1456,6 @@ class MainActivity : AppCompatActivity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        // As a Home Launcher, do not exit on back press
+        if (splitActive) returnToDashboard() else if (navigationPage) showPage(false)
     }
 }

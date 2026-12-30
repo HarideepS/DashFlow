@@ -38,6 +38,12 @@ public class ContourTest {
         a.onMultiWindowModeChanged(true, a.getResources().getConfiguration());
         assertEquals(View.GONE, a.findViewById(R.id.rightPanelContainer).getVisibility());
         assertEquals(View.VISIBLE, a.findViewById(R.id.mediaControllerBar).getVisibility());
+        assertEquals(View.VISIBLE, a.findViewById(R.id.exitSplit).getVisibility());
+        assertEquals(View.GONE, a.findViewById(R.id.textVehicleName).getVisibility());
+        ReflectionHelpers.callInstanceMethod(a, "sizeDashboard",
+            ReflectionHelpers.ClassParameter.from(int.class, 195),
+            ReflectionHelpers.ClassParameter.from(int.class, 270));
+        assertEquals(View.GONE, a.findViewById(R.id.textDayDate).getVisibility());
         assertEquals(View.GONE, a.findViewById(R.id.rowTopCards).getVisibility());
         assertEquals(View.VISIBLE, a.findViewById(R.id.togglesContainer).getVisibility());
         androidx.constraintlayout.widget.ConstraintLayout.LayoutParams params =
@@ -45,7 +51,7 @@ public class ContourTest {
         assertEquals(1f, params.guidePercent, 0.001f);
         a.onMultiWindowModeChanged(false, a.getResources().getConfiguration());
         assertEquals(View.VISIBLE, a.findViewById(R.id.rightPanelContainer).getVisibility());
-        a.findViewById(R.id.appsDot).performClick();
+        assertEquals(View.GONE, a.findViewById(R.id.exitSplit).getVisibility());
         assertEquals(View.GONE, a.findViewById(R.id.navigationPane).getVisibility());
         assertEquals(View.VISIBLE, a.findViewById(R.id.rowTopCards).getVisibility());
     }
