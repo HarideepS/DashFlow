@@ -74,10 +74,10 @@ class SpeedometerHelper(
 
     @SuppressLint("MissingPermission")
     fun getLastKnownLocation(): Location? {
-        if (!hasLocationPermission() || locationManager == null) return null
+        if (locationManager == null) return null
         return try {
-            locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
-                ?: locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+            val gps = if (hasLocationPermission()) locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER) else null
+            gps ?: locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
         } catch (_: Exception) {
             null
         }

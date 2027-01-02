@@ -15,11 +15,12 @@ import android.provider.Settings
 import android.view.KeyEvent
 import androidx.core.app.NotificationManagerCompat
 
-data class MediaUiState(
+data class MediaUiState @JvmOverloads constructor(
     val hasActiveSession: Boolean = false,
     val title: String = "",
     val artist: String = "",
-    val isPlaying: Boolean = false
+    val isPlaying: Boolean = false,
+    val artwork: android.graphics.Bitmap? = null
 )
 
 class MediaSessionHelper(
@@ -41,12 +42,13 @@ class MediaSessionHelper(
 
     private val avrcpMetaReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
+            // Legacy head-unit senders are external. Treat all metadata as untrusted display text.
             val action = intent?.action ?: return
             val track = (intent.getStringExtra("track")
                 ?: intent.getStringExtra("title")
-                ?: intent.getStringExtra("TrackName")).orEmpty().trim()
+                ?: intent.getStringExtra("TrackName")).orEmpty().take(160).filterNot { it.isISOControl() }.trim()
             val artist = (intent.getStringExtra("artist")
-                ?: intent.getStringExtra("ArtistName")).orEmpty().trim()
+                ?: intent.getStringExtra("ArtistName")).orEmpty().take(160).filterNot { it.isISOControl() }.trim()
             if (track.isNotEmpty()) {
                 broadcastTrack = track
                 broadcastArtist = artist
@@ -228,6 +230,9 @@ class MediaSessionHelper(
                     hasActiveSession = true,
                     title = title,
                     artist = artist.trim(),
+                    artwork = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+                        ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+                        ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON),
                     isPlaying = state == PlaybackState.STATE_PLAYING
                 )
             )

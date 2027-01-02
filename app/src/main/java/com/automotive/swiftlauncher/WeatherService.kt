@@ -11,46 +11,48 @@ import java.net.URL
 import java.net.URLEncoder
 import java.util.Calendar
 import kotlin.math.roundToInt
+import kotlin.math.round
+import kotlinx.coroutines.ensureActive
 
 data class WeatherResult(
     val displayText: String,
     val weatherCode: Int
 )
 
-class WeatherService(context: Context) {
+class WeatherService(context: Context, private val transport: (String) -> String? = ::httpGet) {
 
     private val prefs = PreferenceHelper(context)
 
+    init {
+        prefs.forgetLegacyWeatherLocation()
+    }
+
     suspend fun fetchWeather(overrideLat: Double? = null, overrideLon: Double? = null): WeatherResult {
+        val mode = prefs.weatherMode
+        if (mode == WeatherMode.OFF) return WeatherResult("Weather off", 0)
+        val city = prefs.cityName.trim()
+        val fallback = WeatherResult(prefs.cachedWeather, prefs.weatherCode)
         return withContext(Dispatchers.IO) {
             try {
-                var lat = overrideLat ?: prefs.cachedLat.toDouble()
-                var lon = overrideLon ?: prefs.cachedLon.toDouble()
-
-                // Resolve city coordinates via Open-Meteo Geocoding when city name changes
-                val targetCity = prefs.cityName.trim()
-                if (overrideLat == null && targetCity.isNotEmpty() &&
-                    !targetCity.equals(prefs.geocodedCity, ignoreCase = true)
-                ) {
-                    resolveCityCoordinates(targetCity)?.let { (resolvedLat, resolvedLon) ->
-                        lat = resolvedLat
-                        lon = resolvedLon
-                        prefs.cachedLat = lat.toFloat()
-                        prefs.cachedLon = lon.toFloat()
-                        prefs.geocodedCity = targetCity
-                    }
-                } else if (overrideLat != null && overrideLon != null) {
-                    prefs.cachedLat = overrideLat.toFloat()
-                    prefs.cachedLon = overrideLon.toFloat()
+                ensureActive()
+                val nearby = mode == WeatherMode.NEARBY && overrideLat != null && overrideLon != null
+                val (lat, lon) = when {
+                    nearby -> Pair(round(overrideLat!! * 10) / 10, round(overrideLon!! * 10) / 10)
+                    city.equals(PreferenceHelper.DEFAULT_CITY, true) ->
+                        Pair(PreferenceHelper.DEFAULT_LAT.toDouble(), PreferenceHelper.DEFAULT_LON.toDouble())
+                    city.isNotEmpty() -> resolveCityCoordinates(city) ?: return@withContext fallback
+                    else -> return@withContext fallback
                 }
-
+                ensureActive()
+                if (mode != prefs.weatherMode || city != prefs.cityName.trim()) return@withContext fallback
                 val urlString =
                     "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
                         "&current=temperature_2m,weather_code" +
                         "&daily=sunrise,sunset&timeformat=unixtime&timezone=auto&forecast_days=1"
 
-                val body = httpGet(urlString)
-                if (body != null) {
+                val body = transport(urlString)
+                ensureActive()
+                if (body != null && mode == prefs.weatherMode && city == prefs.cityName.trim()) {
                     val json = JSONObject(body)
                     val current = json.getJSONObject("current")
                     val temp = current.getDouble("temperature_2m").roundToInt()
@@ -67,7 +69,8 @@ class WeatherService(context: Context) {
                         }
                     }
 
-                    val weatherStr = "${prefs.cityName}, ${temp}°C $condition"
+                    val place = if (nearby) "Nearby" else city
+                    val weatherStr = "$place, ${temp}°C $condition"
                     prefs.cachedWeather = weatherStr
                     prefs.weatherCode = code
                     return@withContext WeatherResult(weatherStr, code)
@@ -96,7 +99,7 @@ class WeatherService(context: Context) {
     private fun resolveCityCoordinates(city: String): Pair<Double, Double>? {
         return try {
             val encoded = URLEncoder.encode(city, "UTF-8")
-            val body = httpGet("https://geocoding-api.open-meteo.com/v1/search?name=$encoded&count=1&format=json")
+            val body = transport("https://geocoding-api.open-meteo.com/v1/search?name=$encoded&count=1&format=json")
                 ?: return null
             val json = JSONObject(body)
             val results = json.optJSONArray("results") ?: return null
@@ -105,25 +108,6 @@ class WeatherService(context: Context) {
             first.getDouble("latitude") to first.getDouble("longitude")
         } catch (_: Exception) {
             null
-        }
-    }
-
-    private fun httpGet(urlString: String): String? {
-        val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 4000
-            readTimeout = 4000
-            requestMethod = "GET"
-        }
-        return try {
-            if (conn.responseCode == 200) {
-                BufferedReader(InputStreamReader(conn.inputStream)).use { reader ->
-                    reader.readText()
-                }
-            } else {
-                null
-            }
-        } finally {
-            conn.disconnect()
         }
     }
 
@@ -139,5 +123,33 @@ class WeatherService(context: Context) {
             95, 96, 99 -> "Thunderstorm"
             else -> "Fair"
         }
+    }
+}
+
+private fun httpGet(urlString: String): String? {
+    val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
+        instanceFollowRedirects = false
+        connectTimeout = 4000
+        readTimeout = 4000
+        requestMethod = "GET"
+    }
+    return try {
+        if (conn.responseCode == 200) {
+            BufferedReader(InputStreamReader(conn.inputStream)).use { reader ->
+                val text = StringBuilder()
+                val chunk = CharArray(2048)
+                while (true) {
+                    val n = reader.read(chunk)
+                    if (n < 0) break
+                    if (text.length + n > 65536) return null
+                    text.append(chunk, 0, n)
+                }
+                text.toString()
+            }
+        } else {
+            null
+        }
+    } finally {
+        conn.disconnect()
     }
 }

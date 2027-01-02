@@ -33,6 +33,10 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.ImageView
+import android.widget.RadioGroup
+import android.widget.RadioButton
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
@@ -223,13 +227,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun showPage(navigation: Boolean) {
         navigationPage = navigation
-        binding.rowTopCards.visibility = if (navigation) View.GONE else View.VISIBLE
+        extraGrid?.visibility = if (navigation) View.GONE else View.VISIBLE
+        binding.rowTopCards.visibility = if (navigation || extraGrid != null) View.GONE else View.VISIBLE
         binding.rowBottomCards.visibility = binding.rowTopCards.visibility
         binding.navigationPane.visibility = if (navigation) View.VISIBLE else View.GONE
         binding.navDot.alpha = if (navigation) 1f else 0.35f
         binding.appsDot.alpha = if (navigation) 0.35f else 1f
-        binding.navDot.setTextColor(Color.WHITE)
-        binding.appsDot.setTextColor(Color.WHITE)
+        binding.navDot.setTextColor(ink)
+        binding.appsDot.setTextColor(ink)
         binding.navDot.isSelected = navigation
         binding.appsDot.isSelected = !navigation
         binding.navigationPane.text = "Choose navigation app"
@@ -255,14 +260,28 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Select Split screen in Recents, then choose your navigation app.", Toast.LENGTH_LONG).show()
             return
         }
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
+        val flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT
         try {
-            startActivity(intent)
+            startActivity(intent.addFlags(flags))
         } catch (_: android.content.ActivityNotFoundException) {
             openAppPicker("navigation_package")
         } catch (_: SecurityException) {
             Toast.makeText(this, "This app cannot be launched. Hold the tile to change apps.", Toast.LENGTH_LONG).show()
         }
+    }
+
+    private fun checkSplitPlacement() {
+        if (Build.VERSION.SDK_INT < 32) return
+        val hintKey = if (leftDrive) "splitHintLeft" else "splitHintRight"
+        if (store.getBoolean(hintKey, false)) return
+        binding.root.postDelayed({
+            if (isDestroyed || isFinishing || !isInMultiWindowMode || !binding.root.isShown ||
+                store.getBoolean(hintKey, false)) return@postDelayed
+            val side = misplacedNavigationTarget(leftDrive, windowManager.currentWindowMetrics.bounds,
+                windowManager.maximumWindowMetrics.bounds) ?: return@postDelayed
+            store.edit().putBoolean(hintKey, true).apply()
+            Toast.makeText(this, "Double-tap the divider to move navigation $side on supported devices.", Toast.LENGTH_LONG).show()
+        }, 1200)
     }
 
     override fun onMultiWindowModeChanged(active: Boolean, config: android.content.res.Configuration) {
@@ -273,6 +292,7 @@ class MainActivity : AppCompatActivity() {
     private fun updateSplit(active: Boolean) {
         val leaving = splitActive && !active
         splitActive = active
+        if (active) checkSplitPlacement()
         if (leaving) showPage(false)
         val orientation = if (active) ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
@@ -290,7 +310,7 @@ class MainActivity : AppCompatActivity() {
         }
         sizeDashboard(binding.root.width, binding.root.height)
         binding.rightPanelContainer.visibility = if (active) View.GONE else View.VISIBLE
-        binding.guidelineCenter.setGuidelinePercent(if (active) 1f else 0.58f)
+        binding.guidelineCenter.setGuidelinePercent(if (leftDrive) { if (active) 0f else 0.42f } else if (active) 1f else 0.58f)
         binding.btnHomeCockpit.visibility = if (active) View.GONE else View.VISIBLE
         binding.playingBars.visibility = if (active) View.GONE else View.VISIBLE
         renderMediaState(mediaState)
@@ -437,12 +457,18 @@ class MainActivity : AppCompatActivity() {
         showPage(savedInstanceState?.getBoolean("navigationPage") == true)
         setupCockpitMode()
         setupCards()
+        configureDashboard()
+        showPage(navigationPage)
         setupToggles()
         loadWeather()
     }
 
     override fun onResume() {
         super.onResume()
+        if (privacyPopup?.isShowing == true) {
+            privacyPopup?.dismiss()
+            showPrivacy()
+        }
         hideSystemUI()
         updateWifiState()
         updateVolumeState()
@@ -473,7 +499,12 @@ class MainActivity : AppCompatActivity() {
             addAction(WifiManager.WIFI_STATE_CHANGED_ACTION)
             addAction("android.media.VOLUME_CHANGED_ACTION")
         }
-        registerReceiver(systemStateReceiver, filter)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(systemStateReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            // AndroidX declares this signature permission in the merged manifest.
+            registerReceiver(systemStateReceiver, filter, "$packageName.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION", null)
+        }
     }
 
     override fun onStop() {
@@ -520,6 +551,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.weatherContainer.setOnClickListener {
+            if (prefs.weatherMode == WeatherMode.OFF) {
+                showPrivacy()
+                return@setOnClickListener
+            }
             Toast.makeText(this, "Updating weather...", Toast.LENGTH_SHORT).show()
             loadWeather()
         }
@@ -596,9 +631,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyAccentColor() {
-        val parsedColor = parseAccentColor()
+        val parsedColor = homeAccent()
         binding.editBadge.setColorFilter(parsedColor)
-        binding.playingBars.setColorFilter(parsedColor)
+        binding.playingBars.clearColorFilter()
         binding.textDayDate.setTextColor(parsedColor)
         binding.textSpeedUnit.setTextColor(parsedColor)
         binding.labelHomeCockpit.setTextColor(parsedColor)
@@ -613,10 +648,10 @@ class MainActivity : AppCompatActivity() {
             shape = GradientDrawable.OVAL
             setColor(parsedColor)
         }
-        binding.btnMediaPlayPause.setColorFilter(Color.parseColor("#101622"))
+        binding.btnMediaPlayPause.setColorFilter(if (silver) Color.WHITE else Color.parseColor("#101622"))
         binding.chevronSettings.setColorFilter(parsedColor)
         binding.chevronAllApps.setColorFilter(parsedColor)
-        binding.virtualCockpitView.accentColor = parsedColor
+        binding.virtualCockpitView.accentColor = parseAccentColor()
         updateWifiState()
     }
 
@@ -636,6 +671,18 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderMediaState(state: MediaUiState) {
         mediaState = state
+        val cover = state.artwork?.takeUnless { it.isRecycled || it.allocationByteCount > 16 * 1024 * 1024 }
+        binding.playingBars.apply {
+            if (cover != null) {
+                clearColorFilter()
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                setImageBitmap(cover)
+            } else {
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+                setImageResource(R.drawable.ic_bars)
+                setColorFilter(homeAccent())
+            }
+        }
         if (!state.hasActiveSession) {
             binding.mediaControllerBar.visibility = if(splitActive) View.VISIBLE else View.GONE
             binding.textMediaTitle.text = "Media"
@@ -990,6 +1037,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun showStyledDarkDialog(builder: AlertDialog.Builder): AlertDialog {
         val dialog = builder.create()
+        styleDashboardDialog(dialog)
+        return dialog
+    }
+
+    private fun styleDashboardDialog(dialog: AlertDialog) {
         dialog.show()
         val accent = parseAccentColor()
         dialog.window?.setBackgroundDrawable(
@@ -1012,7 +1064,6 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.parseColor("#38BDF8"))
             isAllCaps = false
         }
-        return dialog
     }
 
     private fun styleDarkButton(btn: Button, accentBorder: Boolean = false, selected: Boolean = false) {
@@ -1249,9 +1300,9 @@ class MainActivity : AppCompatActivity() {
         if (!obdManager.hasBluetoothPermissions()) {
             onBluetoothPermissionGranted = { showPairedObdPicker(onPicked) }
             val perms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
+                arrayOf(Manifest.permission.BLUETOOTH_CONNECT)
             } else {
-                arrayOf(Manifest.permission.BLUETOOTH, Manifest.permission.BLUETOOTH_ADMIN)
+                arrayOf(Manifest.permission.BLUETOOTH)
             }
             bluetoothPermissionLauncher.launch(perms)
             return
@@ -1576,6 +1627,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        dialogView.findViewById<Button>(R.id.btnPrivacy).setOnClickListener { showPrivacy() }
         btnEnableMediaAccess.setOnClickListener {
             showAccessChecklist()
         }
@@ -1585,6 +1637,9 @@ class MainActivity : AppCompatActivity() {
             .create()
 
         val tabs = listOf(R.id.tab0, R.id.tab1, R.id.tab2, R.id.tab3)
+        val layoutChoice = choices(dialogView.findViewById(R.id.page1), "App layout", layouts, gridIndex)
+        val finishChoice = choices(dialogView.findViewById(R.id.page1), "Dashboard theme", listOf("Dark", "Silver Mist"), if (silver) 1 else 0)
+        val sideChoice = choices(dialogView.findViewById(R.id.page2), "Steering wheel position", listOf("Right-hand drive", "Left-hand drive"), if (leftDrive) 1 else 0)
         val pages = listOf(R.id.page0, R.id.page1, R.id.page2, R.id.page3)
         fun selectTab(index: Int) {
             dialogView.findFocus()?.clearFocus()
@@ -1616,7 +1671,17 @@ class MainActivity : AppCompatActivity() {
                         val tmp = File.createTempFile("picked-", ".img", cacheDir)
                         staged = tmp
                         requireNotNull(contentResolver.openInputStream(uri)).use { input ->
-                            tmp.outputStream().use { out -> input.copyTo(out) }
+                            tmp.outputStream().use { out ->
+                                val buffer = ByteArray(8192)
+                                var total = 0
+                                while (true) {
+                                    val size = input.read(buffer)
+                                    if (size < 0) break
+                                    total += size
+                                    require(total <= 32 * 1024 * 1024)
+                                    out.write(buffer, 0, size)
+                                }
+                            }
                         }
                         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                         BitmapFactory.decodeFile(tmp.path, opts)
@@ -1720,8 +1785,11 @@ class MainActivity : AppCompatActivity() {
             applyVehicleCustomizations()
             applyTelemetrySettings()
             dialog.dismiss()
-            if (uiScaleChanged) {
-                Toast.makeText(this, "Applying ${(selectedUiScale * 100).roundToInt()}% DPI scale...", Toast.LENGTH_SHORT).show()
+            val changed = gridIndex != layoutChoice() || silver != (finishChoice() == 1) || leftDrive != (sideChoice() == 1)
+            store.edit().putInt("layoutIndex", layoutChoice()).putBoolean("silver", finishChoice() == 1)
+                .putBoolean("leftDrive", sideChoice() == 1).apply()
+            if (uiScaleChanged || changed) {
+                Toast.makeText(this, "Applying dashboard...", Toast.LENGTH_SHORT).show()
                 recreate()
             } else {
                 Toast.makeText(this, "Vehicle settings applied!", Toast.LENGTH_SHORT).show()
@@ -1734,6 +1802,143 @@ class MainActivity : AppCompatActivity() {
         val maxHeight = (resources.displayMetrics.heightPixels * 0.90f).toInt()
         dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         dialog.window?.setLayout(targetWidth, maxHeight)
+    }
+
+    private val layouts = listOf("Classic", "Balanced", "Extended", "Compact")
+    private val gridIndex by lazy { store.getInt("layoutIndex", 0).coerceIn(0, 3) }
+    private val silver by lazy { store.getBoolean("silver", false) }
+    private val leftDrive by lazy { store.getBoolean("leftDrive", false) }
+    private val ink get() = if (silver) Color.rgb(29, 34, 45) else Color.WHITE
+    private val extras = mutableListOf<Triple<Int, ImageView, TextView>>()
+    private var extraGrid: LinearLayout? = null
+    private fun dp(n: Int) = (n * resources.displayMetrics.density).roundToInt()
+    private fun homeAccent() = if (silver && prefs.accentColor == PreferenceHelper.DEFAULT_ACCENT_COLOR) Color.rgb(24, 97, 198) else if (silver) androidx.core.graphics.ColorUtils.blendARGB(
+        parseAccentColor(), Color.BLACK, 0.38f) else parseAccentColor()
+
+    private fun choices(parent: LinearLayout, title: String, options: List<String>, selected: Int): () -> Int {
+        val group = RadioGroup(this).apply { orientation = LinearLayout.HORIZONTAL }
+        options.forEach { label ->
+            val item = RadioButton(this).apply {
+                id = View.generateViewId()
+                text = label
+                setTextColor(Color.WHITE)
+                buttonTintList = ColorStateList.valueOf(parseAccentColor())
+                setAutoSizeTextTypeUniformWithConfiguration(9, 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+            }
+            group.addView(item, RadioGroup.LayoutParams(0, dp(46), 1f))
+        }
+        group.check(group.getChildAt(selected).id)
+        parent.addView(group, 0)
+        parent.addView(TextView(this).apply { text = title; setTextColor(parseAccentColor()) }, 0)
+        return { group.indexOfChild(group.findViewById<View>(group.checkedRadioButtonId)) }
+    }
+
+    private fun dockSurface(active: Boolean): Drawable {
+        val tint = homeAccent()
+        val surface = GradientDrawable().apply {
+            cornerRadius = dp(10).toFloat()
+            setColor(if (active) androidx.core.graphics.ColorUtils.setAlphaComponent(tint, 38) else Color.TRANSPARENT)
+        }
+        return RippleDrawable(ColorStateList.valueOf(0x19000000), surface, null)
+    }
+
+    private fun frost(view: View) {
+        val surface = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.rgb(249,250,252), Color.rgb(241,243,246))).apply {
+            cornerRadius = dp(13).toFloat()
+            setStroke(1, 0x70FFFFFF)
+        }
+        view.background = RippleDrawable(ColorStateList.valueOf(0x22000000), surface, null)
+        view.elevation = 0f
+    }
+
+    private fun configureDashboard() = with(binding) {
+        // Swap panel anchors without changing text, artwork or widget ordering.
+        rootLayout.layoutDirection = View.LAYOUT_DIRECTION_LTR
+        if (leftDrive) {
+            fun anchor(view: View, edit: androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.() -> Unit) {
+                view.layoutParams = (view.layoutParams as androidx.constraintlayout.widget.ConstraintLayout.LayoutParams).apply(edit)
+            }
+            anchor(rightPanelContainer) {
+                startToEnd = -1
+                startToStart = 0
+                endToEnd = -1
+                endToStart = guidelineCenter.id
+                marginEnd = resources.getDimensionPixelSize(R.dimen.panel_gap)
+            }
+            anchor(clockContainer) { startToStart = -1; startToEnd = guidelineCenter.id }
+            for (panel in listOf(carFrameContainer, vehicleInfoContainer, mediaControllerBar, togglesContainer)) {
+                anchor(panel) {
+                    startToStart = -1
+                    startToEnd = guidelineCenter.id
+                    endToStart = -1
+                    endToEnd = 0
+                    marginEnd = 0
+                }
+            }
+            anchor(speedometerContainer) { endToStart = -1; endToEnd = 0; marginEnd = 0 }
+        }
+        playingBars.apply {
+            layoutParams = layoutParams.apply { width = dp(34); height = dp(34) }
+            background = GradientDrawable().apply { cornerRadius = dp(6).toFloat(); setColor(0x18000000) }
+            clipToOutline = true
+        }
+        if (silver) {
+            root.setBackgroundColor(Color.rgb(203,206,210))
+            rootLayout.background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(229,232,236), Color.rgb(202,207,214)))
+            listOf(cardAndroidAuto, cardCarPlay, cardYouTube, cardSettings, cardAllApps,
+                navigationPane, btnHomeCockpit, mediaControllerBar, togglesContainer, exitSplit).forEach { frost(it) }
+            togglesContainer.setPadding(dp(4), dp(4), dp(4), dp(4))
+            for (button in listOf(btnBluetooth, btnVolume, btnBrightness)) {
+                button.background = dockSurface(false)
+            }
+            listOf(textClock, meridiem, textWeather, textSpeedValue, textVehicleName,
+                textMediaArtist, textMediaTitle, labelWifi, labelBluetooth, labelBrightness, labelVolume,
+                textCardAA, textCardCarPlay, textCardYouTube, textCardSettings, textCardAllApps,
+                navigationPane, exitSplit).forEach { it.setTextColor(ink) }
+            listOf(iconBluetooth, iconBrightness, iconCardSettings, iconCardAllApps, iconHomeCockpit,
+                btnMediaPrev, btnMediaNext).forEach { it.setColorFilter(ink) }
+        }
+        for (icon in listOf(iconCardSettings, iconCardAllApps)) {
+            icon.imageTintList = ColorStateList.valueOf(ink)
+        }
+        if (gridIndex != 0) buildGrid()
+    }
+
+    private fun buildGrid() = with(binding) {
+        // Stable slot IDs preserve customizations when switching grid sizes.
+        val order = when (gridIndex) {
+            1 -> listOf(1,2,4,5)
+            2 -> listOf(1,2,4,5,6,3)
+            else -> listOf(1,2,4,5,6,3,7)
+        } + listOf(-1,-2)
+        val columns = if (gridIndex == 3) 3 else 2
+        val grid = AppTileGrid(this@MainActivity, columns)
+        extraGrid = grid
+        rightPanelContainer.addView(grid, 0, LinearLayout.LayoutParams(-1, 0, 2f))
+        val existing = mapOf(1 to cardAndroidAuto, 2 to cardCarPlay, 3 to cardYouTube,
+            -1 to cardSettings, -2 to cardAllApps)
+        order.chunked(columns).forEach { items ->
+            val row = grid.addRow()
+            items.forEach { slot ->
+                val tile = existing[slot] ?: LinearLayout(this@MainActivity).apply {
+                    setBackgroundResource(R.drawable.bg_card_frosted_square)
+                    if (silver) frost(this)
+                    isFocusable = true
+                    val icon = ImageView(context)
+                    val label = TextView(context).apply { setTextColor(ink) }
+                    addView(icon)
+                    addView(label)
+                    extras.add(Triple(slot, icon, label))
+                    setOnClickListener { launchTileOrPrompt(slot, prefs.getTileConfig(slot)) }
+                    setOnLongClickListener { showTileCustomizerDialog(slot); true }
+                }
+                (tile.parent as? android.view.ViewGroup)?.removeView(tile)
+                grid.addTile(row, tile)
+            }
+        }
+        renderCustomTiles()
     }
 
     private fun setupCards() {
@@ -1776,7 +1981,7 @@ class MainActivity : AppCompatActivity() {
             Triple(2, binding.iconCardCarPlay, binding.textCardCarPlay),
             Triple(3, binding.iconCardYouTube, binding.textCardYouTube)
         )
-        tileViews.forEach { (slot, iconView, textView) ->
+        (tileViews + extras).forEach { (slot, iconView, textView) ->
             val config = prefs.getTileConfig(slot)
             textView.text = config.label
             iconView.clearColorFilter()
@@ -1798,8 +2003,20 @@ class MainActivity : AppCompatActivity() {
                         val appIcon = packageManager.getApplicationIcon(config.packageName)
                         iconView.setImageDrawable(appIcon)
                     } catch (_: Exception) {
-                        iconView.setImageResource(R.drawable.ic_apps)
-                        iconView.setColorFilter(Color.parseColor("#9DA8B9"))
+                        iconView.setImageResource(when (slot) {
+                            4 -> R.drawable.ic_radio_mist
+                            5 -> R.drawable.ic_music_mist
+                            6 -> R.drawable.ic_map_mist
+                            7 -> R.drawable.ic_phone_mist
+                            else -> R.drawable.ic_apps
+                        })
+                        iconView.setColorFilter(when (slot) {
+                            4 -> Color.rgb(143, 92, 238)
+                            5 -> Color.rgb(240, 57, 106)
+                            6 -> Color.rgb(47, 146, 225)
+                            7 -> Color.rgb(22, 179, 96)
+                            else -> ink
+                        })
                     }
                 }
             }
@@ -1969,7 +2186,7 @@ class MainActivity : AppCompatActivity() {
     private var accessList: android.widget.LinearLayout? = null
 
     private fun accessRows() = listOf(
-        AccessRow("Precise location", "Shows your GPS speed while DashFlow is visible.",
+        AccessRow("Precise location", "GPS speed runs locally. Nearby weather separately shares rounded coordinates with Open-Meteo only if selected.",
             speedometerHelper.hasLocationPermission(), prefs.showSpeedometer) {
             if (store.getBoolean("askedLocation", false) &&
                 !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)) {
@@ -1980,7 +2197,7 @@ class MainActivity : AppCompatActivity() {
                     Manifest.permission.ACCESS_FINE_LOCATION))
             }
         },
-        AccessRow("Notification access", "Lets DashFlow read notifications to show track details and control playback.",
+        AccessRow("Notification access", "Android grants broad notification access. DashFlow uses media sessions for track details and playback controls.",
             mediaSessionHelper.hasNotificationAccess()) { mediaSessionHelper.openNotificationAccessSettings() },
         AccessRow("Modify system settings", "Lets brightness controls change the device display brightness.",
             Settings.System.canWrite(this)) { brightnessHelper.requestWriteSettingsPermissionIfNeeded() },
@@ -2088,11 +2305,11 @@ class MainActivity : AppCompatActivity() {
             if (current == 0) {
                 binding.iconVolume.setImageResource(R.drawable.ic_volume_mute)
                 binding.labelVolume.text = "Muted"
-                binding.iconVolume.setColorFilter(ContextCompat.getColor(this, R.color.text_secondary))
+                binding.iconVolume.setColorFilter(if (silver) Color.DKGRAY else ContextCompat.getColor(this, R.color.text_secondary))
             } else {
                 binding.iconVolume.setImageResource(R.drawable.ic_volume_up)
                 binding.labelVolume.text = "Volume"
-                binding.iconVolume.setColorFilter(ContextCompat.getColor(this, R.color.text_primary))
+                binding.iconVolume.setColorFilter(ink)
             }
         } catch (_: Exception) {}
     }
@@ -2126,29 +2343,139 @@ class MainActivity : AppCompatActivity() {
         try {
             val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
             val isEnabled = wifiManager.isWifiEnabled
-            val accentColor = parseAccentColor()
+            val accentColor = homeAccent()
             if (isEnabled) {
-                binding.btnWifi.background = createTintedPillDrawable(accentColor)
+                binding.btnWifi.background = if (silver) dockSurface(true) else createTintedPillDrawable(accentColor)
                 binding.iconWifi.setColorFilter(accentColor)
             } else {
-                binding.btnWifi.setBackgroundResource(R.drawable.bg_toggle_pill)
-                binding.iconWifi.setColorFilter(ContextCompat.getColor(this, R.color.text_primary))
+                if (silver) binding.btnWifi.background = dockSurface(false) else binding.btnWifi.setBackgroundResource(R.drawable.bg_toggle_pill)
+                binding.iconWifi.setColorFilter(ink)
             }
         } catch (_: Exception) {}
     }
 
+    private val nearbyPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted && prefs.weatherMode == WeatherMode.NEARBY) {
+            loadWeather()
+        } else if (!granted && prefs.weatherMode == WeatherMode.NEARBY) {
+            prefs.weatherMode = WeatherMode.CITY
+            Toast.makeText(this, "Location unavailable. Using your saved city.", Toast.LENGTH_LONG).show()
+            loadWeather()
+        }
+    }
+
+    private var privacyPopup: AlertDialog? = null
+
+    private fun showPrivacy() {
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(4), dp(20), dp(10))
+        }
+        fun info(message: String) {
+            list.addView(TextView(this).apply {
+                text = message
+                textSize = 14f
+                setTextColor(Color.rgb(210,218,232))
+                setPadding(0, dp(8), 0, dp(6))
+            })
+        }
+        fun action(label: String, click: () -> Unit) {
+            list.addView(Button(this).apply {
+                text = label
+                styleDarkButton(this)
+                filterTouchesWhenObscured = true
+                setOnClickListener { click() }
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        }
+        info("Weather · Open-Meteo over HTTPS. Changes apply immediately. GPS speed works in every mode.")
+        val modes = RadioGroup(this)
+        for ((mode, label) in listOf(
+            WeatherMode.CITY to "Saved city · send city or city coordinates",
+            WeatherMode.NEARBY to "Nearby · share location rounded to 0.1°",
+            WeatherMode.OFF to "Off · no weather requests"
+        )) {
+            modes.addView(RadioButton(this).apply {
+                id = View.generateViewId()
+                tag = mode
+                filterTouchesWhenObscured = true
+                text = label
+                minHeight = dp(44)
+                setTextColor(Color.WHITE)
+                buttonTintList = ColorStateList.valueOf(Color.rgb(123,185,255))
+                isChecked = prefs.weatherMode == mode
+            })
+        }
+        list.addView(modes)
+        info("Nearby uses the last known location. If unavailable, the saved city is used. Open-Meteo also receives your IP address.")
+        val popup = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Privacy & security")
+            .setView(android.widget.ScrollView(this).apply { addView(list) })
+            .setPositiveButton("Done", null).create()
+        modes.setOnCheckedChangeListener { group, id ->
+            val mode = group.findViewById<RadioButton>(id)?.tag as? WeatherMode ?: return@setOnCheckedChangeListener
+            if (mode == prefs.weatherMode) return@setOnCheckedChangeListener
+            prefs.weatherMode = mode
+            if (mode == WeatherMode.NEARBY && !hasWeatherLocation()) {
+                weatherJob?.cancel()
+                popup.dismiss()
+                nearbyPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+            } else loadWeather()
+        }
+        info("On this device · Vehicle details, custom photo, shortcuts, hidden app choices, paired adapter selection and weather cache. Hidden apps are still accessible. Live OBD readings stay local.")
+        info("Tap an access type to manage it in Android. Special access may have its own settings page.")
+        fun manage(label: String, granted: Boolean, open: () -> Unit) {
+            action(label + if (granted) " · Granted" else " · Not granted", open)
+        }
+        manage("Location (approximate or precise)", hasWeatherLocation()) { openAppInfoSettings() }
+        manage("Precise GPS speed", speedometerHelper.hasLocationPermission()) { openAppInfoSettings() }
+        manage("Bluetooth connection", obdManager.hasBluetoothPermissions()) { openAppInfoSettings() }
+        manage("Notification access", mediaSessionHelper.hasNotificationAccess()) { mediaSessionHelper.openNotificationAccessSettings() }
+        manage("Display over other apps", Settings.canDrawOverlays(this)) { openOverlayPermissionSettings() }
+        manage("Modify system settings", Settings.System.canWrite(this)) {
+            try {
+                startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
+            } catch (_: Exception) { openAppInfoSettings() }
+        }
+        info("Internet and launcher app visibility are built in. Turn off weather above to stop DashFlow’s online requests. Other apps manage their own data.")
+        action("Delete all DashFlow data") {
+            val confirm = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Reset DashFlow?")
+                .setMessage("Permanently erase this launcher’s settings, saved photo copy, hidden app choices and cache. DashFlow will close. Other apps and original photos stay on the device.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Delete data") { _, _ ->
+                    val cleared = runCatching { getSystemService(android.app.ActivityManager::class.java)
+                        .clearApplicationUserData() }.getOrDefault(false)
+                    if (!cleared) openAppInfoSettings()
+                }.create()
+            styleDashboardDialog(confirm)
+            confirm.getButton(AlertDialog.BUTTON_POSITIVE).apply {
+                filterTouchesWhenObscured = true
+                setTextColor(Color.rgb(255, 135, 135))
+            }
+        }
+        privacyPopup = popup
+        popup.setOnDismissListener { if (privacyPopup === popup) privacyPopup = null }
+        styleDashboardDialog(popup)
+    }
+
+    private fun hasWeatherLocation() = ContextCompat.checkSelfPermission(this,
+        Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    private var weatherJob: kotlinx.coroutines.Job? = null
+
     private fun loadWeather() {
-        // Paint cached reading immediately for instant offline-first startup
-        binding.textWeather.text = prefs.cachedWeather
-        binding.textCockpitWeather.text = prefs.cachedWeather
+        weatherJob?.cancel()
+        val off = prefs.weatherMode == WeatherMode.OFF
+        binding.iconWeather.visibility = if (off) View.GONE else View.VISIBLE
+        val cached = if (off) "Weather off" else prefs.cachedWeather
+        binding.textWeather.text = cached
+        binding.textCockpitWeather.text = cached
+        if (off) return
         updateWeatherIcon(prefs.weatherCode)
 
-        lifecycleScope.launch {
-            val loc = if (prefs.cityName == PreferenceHelper.DEFAULT_CITY) {
-                speedometerHelper.getLastKnownLocation()
-            } else {
-                null
-            }
+        weatherJob = lifecycleScope.launch {
+            val loc = if (prefs.weatherMode == WeatherMode.NEARBY && hasWeatherLocation())
+                speedometerHelper.getLastKnownLocation() else null
             val result = weatherService.fetchWeather(loc?.latitude, loc?.longitude)
             binding.textWeather.text = result.displayText
             binding.textCockpitWeather.text = result.displayText
@@ -2170,6 +2497,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun launchTileOrPrompt(slot: Int, config: TileConfig) {
+        if (config.packageName.isBlank()) {
+            openTileAppPicker(slot, reopenCustomizer = false)
+            return
+        }
         val launchIntent = packageManager.getLaunchIntentForPackage(config.packageName)
         if (launchIntent != null) {
             launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -2229,5 +2560,18 @@ class MainActivity : AppCompatActivity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (splitActive) returnToDashboard() else if (navigationPage) showPage(false)
+    }
+}
+
+// Only infer the opposite pane for a full-height, edge-aligned dashboard.
+internal fun misplacedNavigationTarget(leftDrive: Boolean, dashboard: android.graphics.Rect,
+                                       display: android.graphics.Rect): String? {
+    if (display.isEmpty || dashboard.isEmpty || dashboard.height() < display.height() * 0.8 ||
+        dashboard.width() > display.width() * 0.85) return null
+    val margin = display.width() / 10
+    return when {
+        leftDrive && dashboard.left <= display.left + margin -> "left"
+        !leftDrive && dashboard.right >= display.right - margin -> "right"
+        else -> null
     }
 }
