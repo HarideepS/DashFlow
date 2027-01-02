@@ -1769,7 +1769,7 @@ class MainActivity : AppCompatActivity() {
     private val extras = mutableListOf<Triple<Int, ImageView, TextView>>()
     private var extraGrid: LinearLayout? = null
     private fun dp(n: Int) = (n * resources.displayMetrics.density).roundToInt()
-    private fun homeAccent() = if (silver) androidx.core.graphics.ColorUtils.blendARGB(
+    private fun homeAccent() = if (silver && prefs.accentColor == PreferenceHelper.DEFAULT_ACCENT_COLOR) Color.rgb(24, 97, 198) else if (silver) androidx.core.graphics.ColorUtils.blendARGB(
         parseAccentColor(), Color.BLACK, 0.38f) else parseAccentColor()
 
     private fun choices(parent: LinearLayout, title: String, options: List<String>, selected: Int): () -> Int {
@@ -1790,14 +1790,23 @@ class MainActivity : AppCompatActivity() {
         return { group.indexOfChild(group.findViewById<View>(group.checkedRadioButtonId)) }
     }
 
+    private fun dockSurface(active: Boolean): Drawable {
+        val tint = homeAccent()
+        val surface = GradientDrawable().apply {
+            cornerRadius = dp(10).toFloat()
+            setColor(if (active) androidx.core.graphics.ColorUtils.setAlphaComponent(tint, 38) else Color.TRANSPARENT)
+        }
+        return RippleDrawable(ColorStateList.valueOf(0x19000000), surface, null)
+    }
+
     private fun frost(view: View) {
         val surface = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(Color.rgb(247,248,249), Color.rgb(226,229,233))).apply {
-            cornerRadius = dp(15).toFloat()
-            setStroke(1, Color.rgb(160,167,176))
+            intArrayOf(Color.rgb(249,250,252), Color.rgb(241,243,246))).apply {
+            cornerRadius = dp(13).toFloat()
+            setStroke(1, 0x70FFFFFF)
         }
         view.background = RippleDrawable(ColorStateList.valueOf(0x22000000), surface, null)
-        view.elevation = dp(2).toFloat()
+        view.elevation = 0f
     }
 
     private fun configureDashboard() = with(binding) {
@@ -1834,10 +1843,13 @@ class MainActivity : AppCompatActivity() {
         if (silver) {
             root.setBackgroundColor(Color.rgb(203,206,210))
             rootLayout.background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(225,227,230), Color.rgb(189,193,198)))
+                intArrayOf(Color.rgb(229,232,236), Color.rgb(202,207,214)))
             listOf(cardAndroidAuto, cardCarPlay, cardYouTube, cardSettings, cardAllApps,
-                navigationPane, btnHomeCockpit, mediaControllerBar, btnBluetooth, btnVolume,
-                btnBrightness, exitSplit).forEach { frost(it) }
+                navigationPane, btnHomeCockpit, mediaControllerBar, togglesContainer, exitSplit).forEach { frost(it) }
+            togglesContainer.setPadding(dp(4), dp(4), dp(4), dp(4))
+            for (button in listOf(btnBluetooth, btnVolume, btnBrightness)) {
+                button.background = dockSurface(false)
+            }
             listOf(textClock, meridiem, textWeather, textSpeedValue, textVehicleName,
                 textMediaArtist, textMediaTitle, labelWifi, labelBluetooth, labelBrightness, labelVolume,
                 textCardAA, textCardCarPlay, textCardYouTube, textCardSettings, textCardAllApps,
@@ -1858,7 +1870,7 @@ class MainActivity : AppCompatActivity() {
         val grid = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
         extraGrid = grid
         rightPanelContainer.addView(grid, 0, LinearLayout.LayoutParams(-1, 0, 2f))
-        val horizontal = gridIndex == 2
+        val horizontal = gridIndex == 2 || resources.configuration.screenHeightDp < 305
         val columns = if (gridIndex == 3) 3 else 2
         val existing = mapOf(1 to cardAndroidAuto, 2 to cardCarPlay, 3 to cardYouTube,
             -1 to cardSettings, -2 to cardAllApps)
@@ -1887,15 +1899,23 @@ class MainActivity : AppCompatActivity() {
                 icon.layoutParams = if (horizontal) LinearLayout.LayoutParams(dp(32), -1)
                     else LinearLayout.LayoutParams(-1, 0, 1f)
                 icon.scaleType = ImageView.ScaleType.FIT_CENTER
-                icon.setPadding(dp(4),dp(4),dp(4),dp(4))
+                icon.setPadding(0,0,0,0)
+                if (!horizontal) {
+                    // Keep visual weight consistent across screen densities and grid sizes.
+                    icon.addOnLayoutChangeListener { view, l, t, r, b, _, _, _, _ ->
+                        val h = b - t
+                        val pad = maxOf((h - dp(46)) / 2, h / 6)
+                        if (view.paddingTop != pad) view.setPadding(0, pad, 0, pad)
+                    }
+                }
                 label.layoutParams = if (horizontal) LinearLayout.LayoutParams(0,-1,1f)
-                    else LinearLayout.LayoutParams(-1,dp(23))
+                    else LinearLayout.LayoutParams(-1,dp(22)).apply { bottomMargin = dp(5) }
                 label.gravity = android.view.Gravity.CENTER
                 label.maxLines = 1
                 label.ellipsize = android.text.TextUtils.TruncateAt.END
-                label.setAutoSizeTextTypeUniformWithConfiguration(9,16,1,android.util.TypedValue.COMPLEX_UNIT_SP)
+                label.setAutoSizeTextTypeUniformWithConfiguration(9,14,1,android.util.TypedValue.COMPLEX_UNIT_SP)
                 row.addView(tile, LinearLayout.LayoutParams(0,-1,1f).apply {
-                    val gap = dp(3)
+                    val gap = dp(4)
                     setMargins(gap,gap,gap,gap)
                 })
             }
@@ -1967,9 +1987,9 @@ class MainActivity : AppCompatActivity() {
                     } catch (_: Exception) {
                         iconView.setImageResource(when (slot) {
                             4 -> R.drawable.ic_radio_mist
-                            5 -> android.R.drawable.ic_media_play
+                            5 -> R.drawable.ic_music_mist
                             6 -> android.R.drawable.ic_menu_mapmode
-                            7 -> android.R.drawable.ic_menu_call
+                            7 -> R.drawable.ic_phone_mist
                             else -> R.drawable.ic_apps
                         })
                         iconView.setColorFilter(when (slot) {
@@ -2306,10 +2326,10 @@ class MainActivity : AppCompatActivity() {
             val isEnabled = wifiManager.isWifiEnabled
             val accentColor = homeAccent()
             if (isEnabled) {
-                binding.btnWifi.background = createTintedPillDrawable(accentColor)
+                binding.btnWifi.background = if (silver) dockSurface(true) else createTintedPillDrawable(accentColor)
                 binding.iconWifi.setColorFilter(accentColor)
             } else {
-                if (silver) frost(binding.btnWifi) else binding.btnWifi.setBackgroundResource(R.drawable.bg_toggle_pill)
+                if (silver) binding.btnWifi.background = dockSurface(false) else binding.btnWifi.setBackgroundResource(R.drawable.bg_toggle_pill)
                 binding.iconWifi.setColorFilter(ink)
             }
         } catch (_: Exception) {}
