@@ -250,7 +250,7 @@ class MainActivity : AppCompatActivity() {
         launchSplit(selected)
     }
 
-    private fun launchSplit(pkg: String, allowReverse: Boolean = true) {
+    private fun launchSplit(pkg: String) {
         val intent = packageManager.getLaunchIntentForPackage(pkg)
         if (intent == null || pkg == packageName) {
             openAppPicker("navigation_package")
@@ -262,16 +262,7 @@ class MainActivity : AppCompatActivity() {
         }
         val flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT
         try {
-            if (allowReverse && leftDrive && !isInMultiWindowMode) {
-                // Android controls placement. Request navigation first and DashFlow adjacent.
-                val dashboard = Intent(this, MainActivity::class.java)
-                    .addFlags(flags)
-                reversePending = pkg
-                binding.root.postDelayed({ reversePending = null }, 4000)
-                startActivities(arrayOf(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), dashboard))
-            } else {
-                startActivity(intent.addFlags(flags))
-            }
+            startActivity(intent.addFlags(flags))
         } catch (_: android.content.ActivityNotFoundException) {
             openAppPicker("navigation_package")
         } catch (_: SecurityException) {
@@ -279,33 +270,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private var reversePending: String? = null
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        val pkg = reversePending ?: return
-        reversePending = null
-        binding.root.postDelayed({
-            if (!isDestroyed && !isFinishing && !isInMultiWindowMode && hasWindowFocus() && navigationPage) {
-                // Some builds return our existing task full-screen. Retry the standard path once.
-                launchSplit(pkg, allowReverse = false)
-            }
-        }, 1000)
-    }
-
     private fun checkSplitPlacement() {
-        if (Build.VERSION.SDK_INT < 32 || !leftDrive || store.getBoolean("splitHintSeen", false)) return
+        if (Build.VERSION.SDK_INT < 32) return
+        val hintKey = if (leftDrive) "splitHintLeft" else "splitHintRight"
+        if (store.getBoolean(hintKey, false)) return
         binding.root.postDelayed({
-            if (!isDestroyed && !isFinishing && isInMultiWindowMode && binding.root.isShown) {
-                val current = windowManager.currentWindowMetrics.bounds
-                val display = windowManager.maximumWindowMetrics.bounds
-                if (current.right <= display.right - display.width() / 6 &&
-                    current.left <= display.left + display.width() / 10 &&
-                    !store.getBoolean("splitHintSeen", false)) {
-                    store.edit().putBoolean("splitHintSeen", true).apply()
-                    Toast.makeText(this, "To move navigation left, double-tap the split divider on supported devices.", Toast.LENGTH_LONG).show()
-                }
-            }
+            if (isDestroyed || isFinishing || !isInMultiWindowMode || !binding.root.isShown ||
+                store.getBoolean(hintKey, false)) return@postDelayed
+            val side = misplacedNavigationTarget(leftDrive, windowManager.currentWindowMetrics.bounds,
+                windowManager.maximumWindowMetrics.bounds) ?: return@postDelayed
+            store.edit().putBoolean(hintKey, true).apply()
+            Toast.makeText(this, "Double-tap the divider to move navigation $side on supported devices.", Toast.LENGTH_LONG).show()
         }, 1200)
     }
 
@@ -317,10 +292,7 @@ class MainActivity : AppCompatActivity() {
     private fun updateSplit(active: Boolean) {
         val leaving = splitActive && !active
         splitActive = active
-        if (active) {
-            reversePending = null
-            checkSplitPlacement()
-        }
+        if (active) checkSplitPlacement()
         if (leaving) showPage(false)
         val orientation = if (active) ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
@@ -2474,5 +2446,18 @@ class MainActivity : AppCompatActivity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (splitActive) returnToDashboard() else if (navigationPage) showPage(false)
+    }
+}
+
+// Only infer the opposite pane for a full-height, edge-aligned dashboard.
+internal fun misplacedNavigationTarget(leftDrive: Boolean, dashboard: android.graphics.Rect,
+                                       display: android.graphics.Rect): String? {
+    if (display.isEmpty || dashboard.isEmpty || dashboard.height() < display.height() * 0.8 ||
+        dashboard.width() > display.width() * 0.85) return null
+    val margin = display.width() / 10
+    return when {
+        leftDrive && dashboard.left <= display.left + margin -> "left"
+        !leftDrive && dashboard.right >= display.right - margin -> "right"
+        else -> null
     }
 }
