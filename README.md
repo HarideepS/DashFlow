@@ -1,22 +1,54 @@
-# DashFlow 1.1.0 · Contour
+# DashFlow 1.1.1 · Silver Mist
 
-DashFlow is an open-source launcher for Android 8.0+ head units. Keep music and quick controls beside your navigation app, or open Cockpit for live gauges. One APK includes both views.
+DashFlow is an open-source launcher for **Android 8.0+ head units**. Customize your home screen, keep music controls next to your navigation app, or open Cockpit for live gauges.
 
-[![Download Latest APK](https://img.shields.io/badge/Download_Latest_APK-00C853?style=for-the-badge&logo=android&logoColor=white)](https://github.com/HarideepS/DashFlow/releases/latest/download/DashFlow-latest.apk)
+[![Download DashFlow 1.1.1 APK](https://img.shields.io/badge/Download_DashFlow_1.1.1-APK-00C853?style=for-the-badge&logo=android&logoColor=white)](https://github.com/HarideepS/DashFlow/releases/latest/download/DashFlow-latest.apk)
+
+[Direct APK download](https://github.com/HarideepS/DashFlow/releases/download/contour-1.1.1/DashFlow-1.1.1.apk) · [SHA-256 checksums](https://github.com/HarideepS/DashFlow/releases/download/contour-1.1.1/SHA256SUMS.txt) · [Release notes](https://github.com/HarideepS/DashFlow/releases/tag/contour-1.1.1) · [Privacy](PRIVACY.md) · [Security](SECURITY.md)
+
+**Already using Contour 1.0.8 or 1.1.0?** Open the APK and choose **Update** to keep your settings. Leave the existing app installed. If Android rejects the update, check the [package and signature](SECURITY.md) before continuing. Silver Mist previews, the map prototype and versions through 1.0.7 have separate app storage.
+
+**First time here?** Download the APK without a GitHub account and try it on your Android phone in landscape. The app appears as **DashFlow Contour**. You can transfer the same APK to your head unit using LocalSend or USB. [Installation steps](#install-dashflow)
+
+## New in 1.1.1
+
+### Pick a dashboard layout
+
+Tap the car or hold **Settings**. Under **Appearance**, choose **Dark** or **Silver Mist**, select a layout and tap **Save & apply**. Shortcut assignments carry across layouts. Hold an app tile to choose the app, label and icon style. Settings and All Apps stay available in every layout.
+
+| Classic · 3 shortcuts and 2 smaller controls | Balanced · 6 tiles |
+| :---: | :---: |
+| [![Classic in Silver Mist](assets/screenshots/classic.png)](assets/screenshots/classic.png) | [![Balanced in Dark](assets/screenshots/balanced.png)](assets/screenshots/balanced.png) |
+| **Extended · 8 tiles** | **Compact · 9 tiles** |
+| [![Extended in Silver Mist with tiles on the left](assets/screenshots/extended.png)](assets/screenshots/extended.png) | [![Compact in Dark](assets/screenshots/compact.png)](assets/screenshots/compact.png) |
+
+- **Driving → Steering wheel position** mirrors the home screen. Choose left-hand drive for shortcuts on the left or right-hand drive for shortcuts on the right. Android controls split-screen placement.
+- **More shortcuts** give Radio, Music, Maps and Phone a place on the dashboard. Assign installed apps to the slots you use. The grids center icons and labels together and adapt to the available space.
+- **Media controls** show album art when the player supplies it, with track details and previous, play/pause and next buttons. A playback icon fills in when artwork is unavailable.
+- **Vehicle artwork** includes a revised Swift image for both themes. Custom image imports accept files up to 32 MiB.
+
+### Privacy and security
+
+Open **System → Privacy & security** inside dashboard settings. Weather changes take effect immediately. GPS speed works independently of the weather setting.
+
+| Choose what to share for weather | Review access and manage local data |
+| :---: | :---: |
+| [![Saved city, Nearby and Off](assets/screenshots/privacy-weather.png)](assets/screenshots/privacy-weather.png) | [![Permissions and local data controls](assets/screenshots/privacy-access.png)](assets/screenshots/privacy-access.png) |
+
+- **Saved city** is the default after installation or upgrade. Set your city under **Driving**. DashFlow uses the city name or city coordinates for Open-Meteo forecasts. The upgrade removes old cached GPS coordinates and keeps your city setting.
+- **Nearby** shares the last known location rounded to 0.1° with Open-Meteo only when selected. It falls back to the saved city when location is unavailable. **Off** stops new weather requests.
+- **Manage access** opens Android settings for each permission. **Delete all DashFlow data** requires confirmation and clears settings, cached data and the app’s copy of your vehicle photo.
+- **App and Bluetooth access** is narrower. The drawer queries apps you can launch. Cockpit connects to paired adapters without requesting Bluetooth scanning access.
+- **Data protection** includes HTTPS-only weather requests, backup and device-transfer exclusions, and tighter restrictions on boot and system broadcasts. In-place updates keep your local settings.
+- **Release verification** uses the existing Contour signing identity with debugging disabled. The versioned APK and latest APK have identical contents. The build workflow runs with read-only repository access, and signing happens separately. [Check the signature](SECURITY.md)
+
+## Watch DashFlow in action
+
+The 1.1.0 trailer shows the original Contour dashboard, split-screen navigation and Cockpit.
 
 https://github.com/user-attachments/assets/0e4b9725-0ec9-4caf-9f2b-23ef41c88623
 
-[Privacy](PRIVACY.md) | [Security and verification](SECURITY.md) | [License](LICENSE) · [Release notes](https://github.com/HarideepS/DashFlow/releases/latest) · [Report an issue](https://github.com/HarideepS/DashFlow/issues)
-
-[Download the 1.1.0 APK](https://github.com/HarideepS/DashFlow/releases/download/contour-1.1.0/DashFlow-1.1.0.apk) directly without a GitHub account. Open **DashFlow Contour** from the app drawer to try it before setting it as Home.
-
-**Updating from Contour 1.0.8?** Install over the existing app to keep your settings. DashFlow 1.0.7 and earlier and the separate map preview use different package IDs and keep their own settings.
-
-## Silver Mist preview
-
-In the 1.1.1 candidate, **System → Privacy & security** offers saved-city weather, optional rounded location or weather off, Android access controls and confirmed local data deletion. GPS speed works independently. Existing Contour settings are retained on in-place upgrades. The separate preview keeps its own storage.
-
-## Screenshots
+## Navigation, Cockpit and setup
 
 | | |
 |:---:|:---:|
@@ -24,7 +56,7 @@ In the 1.1.1 candidate, **System → Privacy & security** offers saved-city weat
 | [![Google Maps with media controls (50/50)](assets/screenshots/split-even.png)](assets/screenshots/split-even.png)<br>**Google Maps with media controls (50/50)** | [![More room for Maps (30/70)](assets/screenshots/split-wide.png)](assets/screenshots/split-wide.png)<br>**More room for Maps (30/70)** |
 | [![Zero-Plug Cockpit with GPS and G-load](assets/screenshots/zero-plug.png)](assets/screenshots/zero-plug.png)<br>**Zero-Plug Cockpit with GPS and G-load** | [![OBD-II Cockpit with simulated data](assets/screenshots/obd-simulator.png)](assets/screenshots/obd-simulator.png)<br>**OBD-II Cockpit with simulated data** |
 
-The Maps previews were edited to hide location details. Available split sizes depend on your device.
+These screenshots show the original Contour interface. Street names in the Maps previews are blurred for privacy. Available split sizes depend on your device.
 
 <details>
 <summary><strong>More screenshots of customization, apps, OBD-II setup and permissions</strong></summary>
@@ -38,18 +70,18 @@ The Maps previews were edited to hide location details. Available split sizes de
 
 </details>
 
-## New in 1.1.0
+## Split-screen navigation
 
-### Split-screen navigation
+1. Swipe left across the app tiles or tap the second dot. Tap **Choose navigation app** and pick an installed app such as Maps, Waze or Radarbot. DashFlow asks each time.
+2. On supported Android 12L+ devices, DashFlow requests a side-by-side launch. You can also use **Recents → Split screen**. Android decides the available sizes and positions.
+3. Drag the divider to adjust the split. On supported devices, **double-tap the divider** to swap sides. A one-time tip can appear if navigation opens on the opposite side from the home-screen layout.
+4. Tap **Home** on the DashFlow side to request full screen on Android 14+. If the split stays open, drag the divider across the navigation app. End active guidance in that app.
 
-1. Swipe left across the app tiles or tap the second dot. Tap **Choose navigation app** and pick an installed app such as Google Maps, Waze or Radarbot. DashFlow asks every time.
-2. On supported Android 12L+ devices, DashFlow requests a side-by-side launch. If needed, use **Recents → Split screen** and select the other app. Android controls the divider and available ratios.
-3. Drag the divider to give navigation more room. DashFlow keeps speed, playback and quick controls on its side. Narrow windows hide the date, weather and track text as space runs out. The floating mute button steps aside during the split.
-4. Tap **Home** on the DashFlow side. On Android 14+ this requests full screen. If the split stays open, drag the divider across the navigation app. End active guidance in that app.
+The dashboard keeps speed, playback and quick controls available in split screen. Narrow windows hide the date, weather and track text as space runs out. The floating mute button steps aside during the split.
 
-**Offline driving** uses maps saved in the selected app on the same device. In Google Maps, download an area covering the whole drive before leaving Wi-Fi. The Pixel preview was tested with airplane mode on and Wi-Fi off. Offline routing and alerts depend on the selected app, its plan and coverage.
+**Offline driving** uses maps saved in the selected app on the same device. Download an area covering the drive before leaving Wi-Fi. Offline routing and alerts depend on the app, plan and coverage.
 
-### Virtual Cockpit
+## Virtual Cockpit
 
 Tap the gauge icon beside the clock. Tap the center display to switch between trip information and the compass. **Exit Cockpit** restores your vehicle view.
 
@@ -59,118 +91,59 @@ Tap the gauge icon beside the clock. Tap the center display to switch between tr
 - **Diagnostics** show the check-engine indicator and stored fault codes. Reading codes leaves them intact.
 - **Simulator** lets you preview the gauges with synthetic data before connecting an adapter. Physical adapter compatibility and performance on low-memory units still need field testing.
 
-### Permissions and media
-
-Tap the amber **!** badge beside the page dots to see how many enabled features need access. Tap an ungranted row and approve it in Android. The checklist refreshes when you return. You can reopen it under **Permissions and feature access** in launcher settings.
-
-| Access | What DashFlow uses it for |
-| --- | --- |
-| Precise location | GPS speed while visible. In 1.1.0 the default weather city can also send last known coordinates to Open-Meteo. See [privacy](PRIVACY.md). |
-| Notification access | Track details and playback controls |
-| Modify system settings | Device brightness |
-| Display over other apps | Floating mute button |
-
-Bluetooth audio metadata can also appear when the head unit broadcasts compatible AVRCP updates. OBD-II Bluetooth access is requested separately during adapter setup.
-
 ## Everyday controls
 
 ![Contour dashboard with a WagonR and active media controls](assets/contour-wagonr.png)
 
-- **Shortcuts** — Hold any of the three main tiles to assign an app. Android Auto and Apple CarPlay shortcuts require compatible software on your unit.
-- **All Apps** — Hold an icon to hide it. Under **Hidden apps**, tap to launch or hold to restore. Search stays within the selected tab. Pinned shortcuts and boot assignments still work. [Preview the drawer](assets/contour-hidden-apps.png)
-- **Dashboard** — Tap the car or pencil to personalize it. Hold Settings to open Vehicle, Appearance, Driving or System. Cancel discards pending changes.
-- **Feedback** — Please include your device model, Android version, RAM, resolution and the steps to reproduce the issue. Remove personal details from screenshots. [Report an issue](https://github.com/HarideepS/DashFlow/issues)
+- **Vehicle** lets you set a name, optional plate and custom photo. Presets include Swift, WagonR, Dzire, Bolero, Sport Sedan, Urban SUV, Sports GT and Cyber EV. DashFlow downsamples imported photos for the display.
+- **Appearance** includes accent colors, launcher scale from 70% to 130% and separate vehicle sizing.
+- **Clock and speed** let you switch between 12- and 24-hour time or km/h and mph by tapping the corresponding display.
+- **Quick controls** cover Wi-Fi, Bluetooth, brightness and volume. Enable the draggable mute button under **System** to control audio over other apps. Optional auto-dimming uses cached sunrise and sunset times with a clock fallback.
+- **All Apps** lets you hold an icon to hide it. In **Hidden apps**, tap to launch or hold to restore. Search stays within the selected tab. Hidden apps remain accessible through shortcuts and boot assignments. [Preview the drawer](assets/contour-hidden-apps.png)
+- **Startup** can open a selected app after boot on compatible units. Android Auto and Apple CarPlay shortcuts need compatible software on the head unit.
+
+### Permissions and media
+
+Tap the amber **!** count or open **System → Permissions and feature access** to review enabled features that need access. Select a row to grant access in Android. Playback controls also support hardware media keys and compatible Bluetooth AVRCP broadcasts.
+
+| Access | Purpose |
+| --- | --- |
+| Precise location | Local GPS speed while the dashboard is visible |
+| Approximate location | Optional Nearby weather when selected |
+| Notification access | Android grants broad access. DashFlow uses media sessions for artwork, track details and playback controls. |
+| Bluetooth connection | Connect to a paired ELM327 adapter for Cockpit |
+| Modify system settings | Change device brightness |
+| Display over other apps | Show the optional draggable mute button |
 
 ## Install DashFlow
 
-### Install on your head unit, tablet or phone
-If you downloaded directly in the browser on your head unit/tablet/phone, just tap the `.apk` notification and select **Install**. Otherwise, transfer it from your phone or PC using any method below:
+1. Download [DashFlow-1.1.1.apk](https://github.com/HarideepS/DashFlow/releases/download/contour-1.1.1/DashFlow-1.1.1.apk) on the Android device, or copy it from another device using a USB drive or [LocalSend](https://localsend.org/) on the same network.
+2. Open the APK in the file manager. If prompted, allow installation from that source. Choose **Install** or **Update**.
+3. Open **DashFlow Contour** from the app drawer. To use it as Home, go to Android **Settings → Apps → Default apps → Home app** and select **DashFlow Contour**. Menu names vary by device.
 
-* **Option A — Wireless via LocalSend (Recommended):**
-  1. Install **[LocalSend](https://localsend.org/)** on both your phone/PC and your Android head unit (or tablet/phone).
-  2. Connect both devices to the same Wi-Fi network or mobile hotspot.
-  3. Send the downloaded `.apk` via LocalSend, then tap to **Install**.
-* **Option B — Via USB Flash Drive:**
-  1. Copy the `.apk` onto a standard FAT32 USB flash drive.
-  2. Plug it into one of your head unit's USB ports, open **File Manager** / **ApkInstaller**, and tap **Install**.
-* **Option C — Via ADB (USB or Wi-Fi):**
-  ```bash
-  adb install -r DashFlow-latest.apk
-  ```
+For an ADB update, run `adb install -r DashFlow-1.1.1.apk`.
 
-### Set as default home screen
-1. On your head unit or tablet/phone, open **Settings**.
-2. Go to **Apps & notifications** -> **Default apps** -> **Home app**.
-3. Select **DashFlow Contour**.
-4. Press the Home button — your custom OEM cockpit is now live!
+## Testing and feedback
 
-## Performance and testing
+We verified upgrades from Contour 1.0.8 and 1.1.0 on an Android 8.1 emulator with saved vehicle settings. Device support for split screen, physical OBD adapters and boot behavior varies. Memory use on 1–2 GB units also depends on the apps running alongside DashFlow. To inspect memory use, run `adb shell dumpsys meminfo com.automotive.swiftlauncher.contour`.
 
-DashFlow uses native Android views and delegates navigation to installed apps. It is designed for 1–2 GB head units. Actual memory use depends on the device and the apps running beside it.
-
-* **Memory-Safe Custom Media**: User-uploaded car photos are downsampled via `inJustDecodeBounds` / `inSampleSize` before decoding, keeping footprint lean even on 1GB RAM hardware.
-* **Verify Memory Footprint Yourself**: Connect your head unit or tablet/phone via ADB and inspect resident PSS memory:
-  ```bash
-  adb shell dumpsys meminfo com.automotive.swiftlauncher.contour
-  ```
-
----
-
-## 🚗 Key Features & Dashboard Customization
-
-### 1. 🚘 Universal Vehicle Dashboard Customizer
-Tap the car image or the vehicle badge at any time (or long-press the **Settings** card) to launch the in-cockpit Customizer:
-* **Custom Vehicle Model & License Plate**: Personalize your ride's model name and optional registration plate badge directly on the dashboard.
-* **Built-in Vehicle Presets**: Switch instantly between **Swift**, **WagonR**, **Dzire**, **Bolero**, **Sport Sedan**, **Urban SUV**, **Sports GT**, and **Cyber EV**.
-* **Upload Any Custom Car Photo / PNG**: Pick any photo of your own car from device storage/gallery with automatic memory-safe downsampling.
-* **Accent Colors & Custom DPI Scaling**: Choose custom cockpit accent colors (`Blue`, `Cyan`, `Green`, `Red`, `Amber`), tune **Whole-Launcher DPI Scale (`70%–130%`)** in 5% increments so every screen/DPI looks crisp, and adjust independent car visual scaling (`85%` / `100%` / `115%`).
-
-### 2. 🏎️ Raw GPS Speedometer (Zero Play Services)
-* Uses native Android `LocationManager` (`GPS_PROVIDER`) with zero Google Play Services dependencies so it works smoothly on de-bloated head units.
-* Displays a live digital speed pill in **KM/H** or **MPH** (tap the speed pill anytime to switch units).
-
-### 3. 🎵 Headless Media Controller (`MediaSessionManager`)
-* Reads active playback sessions from Spotify, YouTube Music, Poweramp, etc. via a lightweight `NotificationListenerService`.
-* Automatically appears above the quick controls bar while media is active and throughout split screen, providing blind-touch-friendly **Previous**, **Play/Pause**, and **Next** buttons plus hardware media-key support (`KEYCODE_MEDIA_*`).
-
-### 4. ⛅ Offline-First Weather & Sunrise/Sunset Auto-Dimming
-* **Live Weather Pill**: Resolves any configured city name automatically via Open-Meteo's free Geocoding + Forecast APIs (no API key required), caches the last reading in `SharedPreferences`, and falls back silently when driving offline.
-* **Zero-Sensor Auto-Dimming**: Optional sunrise/sunset brightness adjustment using cached solar timestamps from Open-Meteo, ideal for budget head units that lack an ambient light sensor.
-
-### 5. 🎯 Customizable Driving Tiles & Universal Controls
-1. **3 Customizable Square Driving Tiles** *(Defaults: Android Auto, Apple CarPlay, YouTube)*:
-   * **Long-press any square tile** to customize its **assigned app**, **display name** (e.g., *Maps*, *Spotify*, *Waze*, *CarPlay*), and **icon style** (automatically uses the installed app's real icon or optional AA / CarPlay / YouTube presets).
-2. **Universal Fixed Controls**: **Settings**, **All Apps**, **Clock & Day**, **Weather**, and the **4-button Quick Controls Dock** (`Wi-Fi`, `Bluetooth`, `Brightness`, `Volume`) remain consistent across every setup.
-* **Persistent Floating Mute Pill**: Once enabled with overlay permission granted, a small draggable Mute/Unmute pill stays visible over Android Auto, CarPlay, and YouTube so you can silence audio anytime without leaving navigation.
-* **Cold-Boot Auto-Launch**: Optional `BOOT_COMPLETED` / `QUICKBOOT_POWERON` receiver lets you automatically launch your preferred CarPlay/AA or navigation app right after ignition.
-
----
+[Report an issue](https://github.com/HarideepS/DashFlow/issues) with your device model, Android version, RAM, resolution and steps to reproduce. Remove personal details from screenshots. For security concerns, follow the [private reporting instructions](SECURITY.md).
 
 <details>
-<summary>🛠️ Building from Source (For Developers Only)</summary>
+<summary>Build from source</summary>
 
-### Prerequisites
-* **JDK 17+** and **Android SDK** (compileSdk 34) — Android Studio IDE is optional.
+Use JDK 17 and Android SDK 34. On Windows, substitute `gradlew.bat` for `./gradlew`.
 
-### Build via Terminal (No Android Studio Required)
 ```bash
 git clone https://github.com/HarideepS/DashFlow.git
 cd DashFlow
-./gradlew testDebugUnitTest
-./gradlew assembleDebug   # or .\gradlew assembleDebug on Windows
+./gradlew testDebugUnitTest assembleDebug
 ```
-The compiled APK will be generated at `app/build/outputs/apk/debug/app-debug.apk`.
 
-### Build via Android Studio
-1. Open Android Studio and select **Open** on the cloned folder.
-2. Let Gradle sync, then click **Build -> Build Bundle(s) / APK(s) -> Build APK(s)**.
+The debug APK appears at `app/build/outputs/apk/debug/app-debug.apk`. It installs separately as the Silver Mist preview. See [release verification](SECURITY.md) for the signed build process.
 
 </details>
 
----
+## Contributing and license
 
-## 🤝 Contributing & License
-
-* Contributions are welcome! Read [CONTRIBUTING.md](CONTRIBUTING.md) for architecture guidelines and good first issues.
-* Licensed under the **[MIT License](LICENSE)**.
-* Built with OpenAI Codex and Google Antigravity.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the project structure and ways to help. DashFlow is [MIT licensed](LICENSE) and built with OpenAI Codex and Google Antigravity.

@@ -1,6 +1,6 @@
 # DashFlow privacy
 
-This describes the Silver Mist 1.1.1 candidate. The published 1.1.0 build has different weather and backup behavior, described below.
+This policy covers DashFlow 1.1.1 (Silver Mist). Version 1.1.0 has different weather and backup behavior, described below.
 
 ## What leaves the device
 
