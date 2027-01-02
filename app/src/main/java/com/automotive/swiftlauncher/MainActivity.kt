@@ -1872,6 +1872,9 @@ class MainActivity : AppCompatActivity() {
             listOf(iconBluetooth, iconBrightness, iconCardSettings, iconCardAllApps, iconHomeCockpit,
                 btnMediaPrev, btnMediaNext).forEach { it.setColorFilter(ink) }
         }
+        for (icon in listOf(iconCardSettings, iconCardAllApps)) {
+            icon.imageTintList = ColorStateList.valueOf(ink)
+        }
         if (gridIndex != 0) buildGrid()
     }
 
@@ -1882,16 +1885,14 @@ class MainActivity : AppCompatActivity() {
             2 -> listOf(1,2,4,5,6,3)
             else -> listOf(1,2,4,5,6,3,7)
         } + listOf(-1,-2)
-        val grid = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+        val columns = if (gridIndex == 3) 3 else 2
+        val grid = AppTileGrid(this@MainActivity, columns)
         extraGrid = grid
         rightPanelContainer.addView(grid, 0, LinearLayout.LayoutParams(-1, 0, 2f))
-        val horizontal = gridIndex == 2 || resources.configuration.screenHeightDp < 305
-        val columns = if (gridIndex == 3) 3 else 2
         val existing = mapOf(1 to cardAndroidAuto, 2 to cardCarPlay, 3 to cardYouTube,
             -1 to cardSettings, -2 to cardAllApps)
         order.chunked(columns).forEach { items ->
-            val row = LinearLayout(this@MainActivity)
-            grid.addView(row, LinearLayout.LayoutParams(-1, 0, 1f))
+            val row = grid.addRow()
             items.forEach { slot ->
                 val tile = existing[slot] ?: LinearLayout(this@MainActivity).apply {
                     setBackgroundResource(R.drawable.bg_card_frosted_square)
@@ -1906,33 +1907,7 @@ class MainActivity : AppCompatActivity() {
                     setOnLongClickListener { showTileCustomizerDialog(slot); true }
                 }
                 (tile.parent as? android.view.ViewGroup)?.removeView(tile)
-                tile.orientation = if (horizontal) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-                tile.gravity = android.view.Gravity.CENTER
-                tile.setPadding(dp(5), dp(3), dp(5), dp(3))
-                val icon = tile.getChildAt(0) as ImageView
-                val label = tile.getChildAt(1) as TextView
-                icon.layoutParams = if (horizontal) LinearLayout.LayoutParams(dp(32), -1)
-                    else LinearLayout.LayoutParams(-1, 0, 1f)
-                icon.scaleType = ImageView.ScaleType.FIT_CENTER
-                icon.setPadding(0,0,0,0)
-                if (!horizontal) {
-                    // Keep visual weight consistent across screen densities and grid sizes.
-                    icon.addOnLayoutChangeListener { view, l, t, r, b, _, _, _, _ ->
-                        val h = b - t
-                        val pad = maxOf((h - dp(46)) / 2, h / 6)
-                        if (view.paddingTop != pad) view.setPadding(0, pad, 0, pad)
-                    }
-                }
-                label.layoutParams = if (horizontal) LinearLayout.LayoutParams(0,-1,1f)
-                    else LinearLayout.LayoutParams(-1,dp(22)).apply { bottomMargin = dp(5) }
-                label.gravity = android.view.Gravity.CENTER
-                label.maxLines = 1
-                label.ellipsize = android.text.TextUtils.TruncateAt.END
-                label.setAutoSizeTextTypeUniformWithConfiguration(9,14,1,android.util.TypedValue.COMPLEX_UNIT_SP)
-                row.addView(tile, LinearLayout.LayoutParams(0,-1,1f).apply {
-                    val gap = dp(4)
-                    setMargins(gap,gap,gap,gap)
-                })
+                grid.addTile(row, tile)
             }
         }
         renderCustomTiles()
@@ -2003,13 +1978,14 @@ class MainActivity : AppCompatActivity() {
                         iconView.setImageResource(when (slot) {
                             4 -> R.drawable.ic_radio_mist
                             5 -> R.drawable.ic_music_mist
-                            6 -> android.R.drawable.ic_menu_mapmode
+                            6 -> R.drawable.ic_map_mist
                             7 -> R.drawable.ic_phone_mist
                             else -> R.drawable.ic_apps
                         })
                         iconView.setColorFilter(when (slot) {
                             4 -> Color.rgb(143, 92, 238)
                             5 -> Color.rgb(240, 57, 106)
+                            6 -> Color.rgb(47, 146, 225)
                             7 -> Color.rgb(22, 179, 96)
                             else -> ink
                         })

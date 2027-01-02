@@ -26,6 +26,34 @@ public class MistTest {
         assertNull(MainActivityKt.misplacedNavigationTarget(false,new android.graphics.Rect(0,0,2400,540),screen));
     }
 
+    private static void checkGridGeometry(ViewGroup rows, int width, int height) {
+        rows.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+        rows.layout(0, 0, width, height);
+        int side = -1;
+        for (int i=0; i<rows.getChildCount(); i++) {
+            ViewGroup row=(ViewGroup)rows.getChildAt(i);
+            int captionTop = -1;
+            for (int j=0; j<row.getChildCount(); j++) {
+                ViewGroup tile=(ViewGroup)row.getChildAt(j);
+                android.widget.ImageView icon=(android.widget.ImageView)tile.getChildAt(0);
+                View label=tile.getChildAt(1);
+                if (side < 0) side=icon.getHeight();
+                if (captionTop < 0) captionTop=label.getTop();
+                assertTrue(side > 0);
+                assertEquals(side,icon.getWidth());
+                assertEquals(side,icon.getHeight());
+                assertEquals(android.widget.ImageView.ScaleType.FIT_CENTER,icon.getScaleType());
+                assertEquals(0,icon.getPaddingTop()+icon.getPaddingBottom());
+                assertEquals(tile.getWidth(),icon.getLeft()+icon.getRight(),1);
+                assertEquals(tile.getWidth(),label.getLeft()+label.getRight(),1);
+                assertEquals(captionTop,label.getTop());
+                assertTrue(icon.getTop()>0 && icon.getBottom()<label.getTop());
+                assertEquals(icon.getTop(),tile.getHeight()-label.getBottom(),1);
+            }
+        }
+    }
+
     @Test public void dashboardVariants() {
         Application app = RuntimeEnvironment.getApplication();
         PreferenceHelper prefs = new PreferenceHelper(app);
@@ -44,6 +72,9 @@ public class MistTest {
                 if(grid>0) {
                     ViewGroup rows=(ViewGroup)panel.getChildAt(0);
                     assertEquals(new int[]{0,6,8,9}[grid], rows.getChildCount()*((ViewGroup)rows.getChildAt(0)).getChildCount());
+                    checkGridGeometry(rows,383,390);
+                    checkGridGeometry(rows,291,223);
+                    checkGridGeometry(rows,512,528);
                 }
                 a.findViewById(R.id.navDot).performClick();
                 assertEquals(View.VISIBLE,a.findViewById(R.id.navigationPane).getVisibility());
