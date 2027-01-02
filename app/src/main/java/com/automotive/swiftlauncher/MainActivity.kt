@@ -250,7 +250,7 @@ class MainActivity : AppCompatActivity() {
         launchSplit(selected)
     }
 
-    private fun launchSplit(pkg: String) {
+    private fun launchSplit(pkg: String, allowReverse: Boolean = true) {
         val intent = packageManager.getLaunchIntentForPackage(pkg)
         if (intent == null || pkg == packageName) {
             openAppPicker("navigation_package")
@@ -260,14 +260,53 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Select Split screen in Recents, then choose your navigation app.", Toast.LENGTH_LONG).show()
             return
         }
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
+        val flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT
         try {
-            startActivity(intent)
+            if (allowReverse && leftDrive && !isInMultiWindowMode) {
+                // Android controls placement. Request navigation first and DashFlow adjacent.
+                val dashboard = Intent(this, MainActivity::class.java)
+                    .addFlags(flags)
+                reversePending = pkg
+                binding.root.postDelayed({ reversePending = null }, 4000)
+                startActivities(arrayOf(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), dashboard))
+            } else {
+                startActivity(intent.addFlags(flags))
+            }
         } catch (_: android.content.ActivityNotFoundException) {
             openAppPicker("navigation_package")
         } catch (_: SecurityException) {
             Toast.makeText(this, "This app cannot be launched. Hold the tile to change apps.", Toast.LENGTH_LONG).show()
         }
+    }
+
+    private var reversePending: String? = null
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val pkg = reversePending ?: return
+        reversePending = null
+        binding.root.postDelayed({
+            if (!isDestroyed && !isFinishing && !isInMultiWindowMode && hasWindowFocus() && navigationPage) {
+                // Some builds return our existing task full-screen. Retry the standard path once.
+                launchSplit(pkg, allowReverse = false)
+            }
+        }, 1000)
+    }
+
+    private fun checkSplitPlacement() {
+        if (Build.VERSION.SDK_INT < 32 || !leftDrive || store.getBoolean("splitHintSeen", false)) return
+        binding.root.postDelayed({
+            if (!isDestroyed && !isFinishing && isInMultiWindowMode && binding.root.isShown) {
+                val current = windowManager.currentWindowMetrics.bounds
+                val display = windowManager.maximumWindowMetrics.bounds
+                if (current.right <= display.right - display.width() / 6 &&
+                    current.left <= display.left + display.width() / 10 &&
+                    !store.getBoolean("splitHintSeen", false)) {
+                    store.edit().putBoolean("splitHintSeen", true).apply()
+                    Toast.makeText(this, "To move navigation left, double-tap the split divider on supported devices.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }, 1200)
     }
 
     override fun onMultiWindowModeChanged(active: Boolean, config: android.content.res.Configuration) {
@@ -278,6 +317,10 @@ class MainActivity : AppCompatActivity() {
     private fun updateSplit(active: Boolean) {
         val leaving = splitActive && !active
         splitActive = active
+        if (active) {
+            reversePending = null
+            checkSplitPlacement()
+        }
         if (leaving) showPage(false)
         val orientation = if (active) ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
