@@ -15,11 +15,12 @@ import android.provider.Settings
 import android.view.KeyEvent
 import androidx.core.app.NotificationManagerCompat
 
-data class MediaUiState(
+data class MediaUiState @JvmOverloads constructor(
     val hasActiveSession: Boolean = false,
     val title: String = "",
     val artist: String = "",
-    val isPlaying: Boolean = false
+    val isPlaying: Boolean = false,
+    val artwork: android.graphics.Bitmap? = null
 )
 
 class MediaSessionHelper(
@@ -228,6 +229,9 @@ class MediaSessionHelper(
                     hasActiveSession = true,
                     title = title,
                     artist = artist.trim(),
+                    artwork = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+                        ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+                        ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON),
                     isPlaying = state == PlaybackState.STATE_PLAYING
                 )
             )

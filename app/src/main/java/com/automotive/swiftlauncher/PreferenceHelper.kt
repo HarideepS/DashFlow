@@ -86,6 +86,10 @@ class PreferenceHelper(context: Context) {
         fun defaultTileConfig(slot: Int): TileConfig = when (slot) {
             1 -> TileConfig(DEFAULT_AA_PKG, "Android Auto", ICON_MODE_AA)
             2 -> TileConfig(DEFAULT_CARPLAY_PKG, "Apple CarPlay", ICON_MODE_CARPLAY)
+            4 -> TileConfig("", "Radio", ICON_MODE_APP)
+            5 -> TileConfig("", "Music", ICON_MODE_APP)
+            6 -> TileConfig("com.google.android.apps.maps", "Maps", ICON_MODE_APP)
+            7 -> TileConfig("", "Phone", ICON_MODE_APP)
             else -> TileConfig(DEFAULT_YOUTUBE_PKG, "YouTube", ICON_MODE_YOUTUBE)
         }
 
@@ -260,7 +264,8 @@ class PreferenceHelper(context: Context) {
     private fun tilePkgKey(slot: Int): String = when (slot) {
         1 -> KEY_AA_PKG
         2 -> KEY_CARPLAY_PKG
-        else -> KEY_YOUTUBE_PKG
+        3 -> KEY_YOUTUBE_PKG
+        else -> "pref_tile_${slot}_package"
     }
 
     private fun tileLabelKey(slot: Int): String = "pref_tile_${slot}_label"
