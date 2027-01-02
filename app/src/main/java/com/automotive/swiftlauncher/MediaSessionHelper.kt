@@ -42,12 +42,13 @@ class MediaSessionHelper(
 
     private val avrcpMetaReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
+            // Legacy head-unit senders are external. Treat all metadata as untrusted display text.
             val action = intent?.action ?: return
             val track = (intent.getStringExtra("track")
                 ?: intent.getStringExtra("title")
-                ?: intent.getStringExtra("TrackName")).orEmpty().trim()
+                ?: intent.getStringExtra("TrackName")).orEmpty().take(160).filterNot { it.isISOControl() }.trim()
             val artist = (intent.getStringExtra("artist")
-                ?: intent.getStringExtra("ArtistName")).orEmpty().trim()
+                ?: intent.getStringExtra("ArtistName")).orEmpty().take(160).filterNot { it.isISOControl() }.trim()
             if (track.isNotEmpty()) {
                 broadcastTrack = track
                 broadcastArtist = artist

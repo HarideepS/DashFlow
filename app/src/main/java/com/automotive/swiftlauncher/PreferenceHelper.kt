@@ -12,6 +12,8 @@ data class TileConfig(
     val iconMode: String
 )
 
+enum class WeatherMode { CITY, NEARBY, OFF }
+
 class PreferenceHelper(context: Context) {
     private val prefs: SharedPreferences =
         context.getSharedPreferences("swift_launcher_prefs", Context.MODE_PRIVATE)
@@ -145,17 +147,21 @@ class PreferenceHelper(context: Context) {
         get() = prefs.getString(KEY_CITY_NAME, DEFAULT_CITY) ?: DEFAULT_CITY
         set(value) = prefs.edit().putString(KEY_CITY_NAME, value).apply()
 
-    var geocodedCity: String
-        get() = prefs.getString(KEY_GEOCODED_CITY, "") ?: ""
-        set(value) = prefs.edit().putString(KEY_GEOCODED_CITY, value).apply()
+    // Old forecast coordinates could be a GPS fix. Never reuse them, even as a city fallback.
+    fun forgetLegacyWeatherLocation() {
+        if (prefs.contains(KEY_CACHED_LAT) || prefs.contains(KEY_CACHED_LON) || prefs.contains(KEY_GEOCODED_CITY)) {
+            prefs.edit().remove(KEY_CACHED_LAT).remove(KEY_CACHED_LON).remove(KEY_GEOCODED_CITY).apply()
+        }
+    }
 
-    var cachedLat: Float
-        get() = prefs.getFloat(KEY_CACHED_LAT, DEFAULT_LAT)
-        set(value) = prefs.edit().putFloat(KEY_CACHED_LAT, value).apply()
-
-    var cachedLon: Float
-        get() = prefs.getFloat(KEY_CACHED_LON, DEFAULT_LON)
-        set(value) = prefs.edit().putFloat(KEY_CACHED_LON, value).apply()
+    var weatherMode: WeatherMode
+        get() = WeatherMode.values().firstOrNull { it.name == prefs.getString("weatherMode", null) } ?: WeatherMode.CITY
+        set(value) {
+            if (value != weatherMode) {
+                prefs.edit().putString("weatherMode", value.name).remove(KEY_CACHED_WEATHER)
+                    .remove(KEY_WEATHER_CODE).remove(KEY_SUNRISE_EPOCH).remove(KEY_SUNSET_EPOCH).apply()
+            }
+        }
 
     var sunriseEpochSec: Long
         get() = prefs.getLong(KEY_SUNRISE_EPOCH, 0L)

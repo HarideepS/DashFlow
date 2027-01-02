@@ -11,3 +11,13 @@ build/
 .externalNativeBuild
 .cxx
 *.hprof
+
+*.keystore
+*.jks
+*.p12
+*.dpapi
+*.apk
+*.idsig
+*.pem
+*.key
+keystore.properties

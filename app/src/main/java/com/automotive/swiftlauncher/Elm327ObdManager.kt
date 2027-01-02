@@ -123,9 +123,7 @@ class Elm327ObdManager(
                 try {
                     emit(ObdConnectionState.CONNECTING, "Connecting to ${prefs.obdDeviceName.ifEmpty { address }}...", snapshot, myToken)
                     val device = adapter.getRemoteDevice(address)
-                    try {
-                        adapter.cancelDiscovery()
-                    } catch (_: SecurityException) {}
+
 
                     val socket = device.createRfcommSocketToServiceRecord(SPP_UUID)
                     activeSocket = socket

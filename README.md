@@ -6,11 +6,15 @@ DashFlow is an open-source launcher for Android 8.0+ head units. Keep music and 
 
 https://github.com/user-attachments/assets/0e4b9725-0ec9-4caf-9f2b-23ef41c88623
 
-[License](LICENSE) · [Release notes](https://github.com/HarideepS/DashFlow/releases/latest) · [Report an issue](https://github.com/HarideepS/DashFlow/issues)
+[Privacy](PRIVACY.md) | [Security and verification](SECURITY.md) | [License](LICENSE) · [Release notes](https://github.com/HarideepS/DashFlow/releases/latest) · [Report an issue](https://github.com/HarideepS/DashFlow/issues)
 
 [Download the 1.1.0 APK](https://github.com/HarideepS/DashFlow/releases/download/contour-1.1.0/DashFlow-1.1.0.apk) directly without a GitHub account. Open **DashFlow Contour** from the app drawer to try it before setting it as Home.
 
 **Updating from Contour 1.0.8?** Install over the existing app to keep your settings. DashFlow 1.0.7 and earlier and the separate map preview use different package IDs and keep their own settings.
+
+## Silver Mist preview
+
+In the 1.1.1 candidate, **System → Privacy & security** offers saved-city weather, optional rounded location or weather off, Android access controls and confirmed local data deletion. GPS speed works independently. Existing Contour settings are retained on in-place upgrades. The separate preview keeps its own storage.
 
 ## Screenshots
 
@@ -61,7 +65,7 @@ Tap the amber **!** badge beside the page dots to see how many enabled features 
 
 | Access | What DashFlow uses it for |
 | --- | --- |
-| Precise location | GPS speed while the dashboard is visible |
+| Precise location | GPS speed while visible. In 1.1.0 the default weather city can also send last known coordinates to Open-Meteo. See [privacy](PRIVACY.md). |
 | Notification access | Track details and playback controls |
 | Modify system settings | Device brightness |
 | Display over other apps | Floating mute button |

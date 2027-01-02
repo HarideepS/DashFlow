@@ -101,7 +101,7 @@ class FloatingMuteService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(volumeReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         } else {
-            registerReceiver(volumeReceiver, filter)
+            registerReceiver(volumeReceiver, filter, "$packageName.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION", null)
         }
     }
 

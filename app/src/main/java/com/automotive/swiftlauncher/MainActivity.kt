@@ -465,6 +465,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (privacyPopup?.isShowing == true) {
+            privacyPopup?.dismiss()
+            showPrivacy()
+        }
         hideSystemUI()
         updateWifiState()
         updateVolumeState()
@@ -495,7 +499,12 @@ class MainActivity : AppCompatActivity() {
             addAction(WifiManager.WIFI_STATE_CHANGED_ACTION)
             addAction("android.media.VOLUME_CHANGED_ACTION")
         }
-        registerReceiver(systemStateReceiver, filter)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(systemStateReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            // AndroidX declares this signature permission in the merged manifest.
+            registerReceiver(systemStateReceiver, filter, "$packageName.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION", null)
+        }
     }
 
     override fun onStop() {
@@ -542,6 +551,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.weatherContainer.setOnClickListener {
+            if (prefs.weatherMode == WeatherMode.OFF) {
+                showPrivacy()
+                return@setOnClickListener
+            }
             Toast.makeText(this, "Updating weather...", Toast.LENGTH_SHORT).show()
             loadWeather()
         }
@@ -1024,6 +1037,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun showStyledDarkDialog(builder: AlertDialog.Builder): AlertDialog {
         val dialog = builder.create()
+        styleDashboardDialog(dialog)
+        return dialog
+    }
+
+    private fun styleDashboardDialog(dialog: AlertDialog) {
         dialog.show()
         val accent = parseAccentColor()
         dialog.window?.setBackgroundDrawable(
@@ -1046,7 +1064,6 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.parseColor("#38BDF8"))
             isAllCaps = false
         }
-        return dialog
     }
 
     private fun styleDarkButton(btn: Button, accentBorder: Boolean = false, selected: Boolean = false) {
@@ -1283,9 +1300,9 @@ class MainActivity : AppCompatActivity() {
         if (!obdManager.hasBluetoothPermissions()) {
             onBluetoothPermissionGranted = { showPairedObdPicker(onPicked) }
             val perms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
+                arrayOf(Manifest.permission.BLUETOOTH_CONNECT)
             } else {
-                arrayOf(Manifest.permission.BLUETOOTH, Manifest.permission.BLUETOOTH_ADMIN)
+                arrayOf(Manifest.permission.BLUETOOTH)
             }
             bluetoothPermissionLauncher.launch(perms)
             return
@@ -1610,6 +1627,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        dialogView.findViewById<Button>(R.id.btnPrivacy).setOnClickListener { showPrivacy() }
         btnEnableMediaAccess.setOnClickListener {
             showAccessChecklist()
         }
@@ -1653,7 +1671,17 @@ class MainActivity : AppCompatActivity() {
                         val tmp = File.createTempFile("picked-", ".img", cacheDir)
                         staged = tmp
                         requireNotNull(contentResolver.openInputStream(uri)).use { input ->
-                            tmp.outputStream().use { out -> input.copyTo(out) }
+                            tmp.outputStream().use { out ->
+                                val buffer = ByteArray(8192)
+                                var total = 0
+                                while (true) {
+                                    val size = input.read(buffer)
+                                    if (size < 0) break
+                                    total += size
+                                    require(total <= 32 * 1024 * 1024)
+                                    out.write(buffer, 0, size)
+                                }
+                            }
                         }
                         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                         BitmapFactory.decodeFile(tmp.path, opts)
@@ -2158,7 +2186,7 @@ class MainActivity : AppCompatActivity() {
     private var accessList: android.widget.LinearLayout? = null
 
     private fun accessRows() = listOf(
-        AccessRow("Precise location", "Shows your GPS speed while DashFlow is visible.",
+        AccessRow("Precise location", "GPS speed runs locally. Nearby weather separately shares rounded coordinates with Open-Meteo only if selected.",
             speedometerHelper.hasLocationPermission(), prefs.showSpeedometer) {
             if (store.getBoolean("askedLocation", false) &&
                 !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)) {
@@ -2169,7 +2197,7 @@ class MainActivity : AppCompatActivity() {
                     Manifest.permission.ACCESS_FINE_LOCATION))
             }
         },
-        AccessRow("Notification access", "Lets DashFlow read notifications to show track details and control playback.",
+        AccessRow("Notification access", "Android grants broad notification access. DashFlow uses media sessions for track details and playback controls.",
             mediaSessionHelper.hasNotificationAccess()) { mediaSessionHelper.openNotificationAccessSettings() },
         AccessRow("Modify system settings", "Lets brightness controls change the device display brightness.",
             Settings.System.canWrite(this)) { brightnessHelper.requestWriteSettingsPermissionIfNeeded() },
@@ -2326,18 +2354,128 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) {}
     }
 
+    private val nearbyPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted && prefs.weatherMode == WeatherMode.NEARBY) {
+            loadWeather()
+        } else if (!granted && prefs.weatherMode == WeatherMode.NEARBY) {
+            prefs.weatherMode = WeatherMode.CITY
+            Toast.makeText(this, "Location unavailable. Using your saved city.", Toast.LENGTH_LONG).show()
+            loadWeather()
+        }
+    }
+
+    private var privacyPopup: AlertDialog? = null
+
+    private fun showPrivacy() {
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(4), dp(20), dp(10))
+        }
+        fun info(message: String) {
+            list.addView(TextView(this).apply {
+                text = message
+                textSize = 14f
+                setTextColor(Color.rgb(210,218,232))
+                setPadding(0, dp(8), 0, dp(6))
+            })
+        }
+        fun action(label: String, click: () -> Unit) {
+            list.addView(Button(this).apply {
+                text = label
+                styleDarkButton(this)
+                filterTouchesWhenObscured = true
+                setOnClickListener { click() }
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        }
+        info("Weather · Open-Meteo over HTTPS. Changes apply immediately. GPS speed works in every mode.")
+        val modes = RadioGroup(this)
+        for ((mode, label) in listOf(
+            WeatherMode.CITY to "Saved city · send city or city coordinates",
+            WeatherMode.NEARBY to "Nearby · share location rounded to 0.1°",
+            WeatherMode.OFF to "Off · no weather requests"
+        )) {
+            modes.addView(RadioButton(this).apply {
+                id = View.generateViewId()
+                tag = mode
+                filterTouchesWhenObscured = true
+                text = label
+                minHeight = dp(44)
+                setTextColor(Color.WHITE)
+                buttonTintList = ColorStateList.valueOf(Color.rgb(123,185,255))
+                isChecked = prefs.weatherMode == mode
+            })
+        }
+        list.addView(modes)
+        info("Nearby uses the last known location. If unavailable, the saved city is used. Open-Meteo also receives your IP address.")
+        val popup = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Privacy & security")
+            .setView(android.widget.ScrollView(this).apply { addView(list) })
+            .setPositiveButton("Done", null).create()
+        modes.setOnCheckedChangeListener { group, id ->
+            val mode = group.findViewById<RadioButton>(id)?.tag as? WeatherMode ?: return@setOnCheckedChangeListener
+            if (mode == prefs.weatherMode) return@setOnCheckedChangeListener
+            prefs.weatherMode = mode
+            if (mode == WeatherMode.NEARBY && !hasWeatherLocation()) {
+                weatherJob?.cancel()
+                popup.dismiss()
+                nearbyPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+            } else loadWeather()
+        }
+        info("On this device · Vehicle details, custom photo, shortcuts, hidden app choices, paired adapter selection and weather cache. Hidden apps are still accessible. Live OBD readings stay local.")
+        info("Tap an access type to manage it in Android. Special access may have its own settings page.")
+        fun manage(label: String, granted: Boolean, open: () -> Unit) {
+            action(label + if (granted) " · Granted" else " · Not granted", open)
+        }
+        manage("Location (approximate or precise)", hasWeatherLocation()) { openAppInfoSettings() }
+        manage("Precise GPS speed", speedometerHelper.hasLocationPermission()) { openAppInfoSettings() }
+        manage("Bluetooth connection", obdManager.hasBluetoothPermissions()) { openAppInfoSettings() }
+        manage("Notification access", mediaSessionHelper.hasNotificationAccess()) { mediaSessionHelper.openNotificationAccessSettings() }
+        manage("Display over other apps", Settings.canDrawOverlays(this)) { openOverlayPermissionSettings() }
+        manage("Modify system settings", Settings.System.canWrite(this)) {
+            try {
+                startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
+            } catch (_: Exception) { openAppInfoSettings() }
+        }
+        info("Internet and launcher app visibility are built in. Turn off weather above to stop DashFlow’s online requests. Other apps manage their own data.")
+        action("Delete all DashFlow data") {
+            val confirm = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Reset DashFlow?")
+                .setMessage("Permanently erase this launcher’s settings, saved photo copy, hidden app choices and cache. DashFlow will close. Other apps and original photos stay on the device.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Delete data") { _, _ ->
+                    val cleared = runCatching { getSystemService(android.app.ActivityManager::class.java)
+                        .clearApplicationUserData() }.getOrDefault(false)
+                    if (!cleared) openAppInfoSettings()
+                }.create()
+            styleDashboardDialog(confirm)
+            confirm.getButton(AlertDialog.BUTTON_POSITIVE).apply {
+                filterTouchesWhenObscured = true
+                setTextColor(Color.rgb(255, 135, 135))
+            }
+        }
+        privacyPopup = popup
+        popup.setOnDismissListener { if (privacyPopup === popup) privacyPopup = null }
+        styleDashboardDialog(popup)
+    }
+
+    private fun hasWeatherLocation() = ContextCompat.checkSelfPermission(this,
+        Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    private var weatherJob: kotlinx.coroutines.Job? = null
+
     private fun loadWeather() {
-        // Paint cached reading immediately for instant offline-first startup
-        binding.textWeather.text = prefs.cachedWeather
-        binding.textCockpitWeather.text = prefs.cachedWeather
+        weatherJob?.cancel()
+        val off = prefs.weatherMode == WeatherMode.OFF
+        binding.iconWeather.visibility = if (off) View.GONE else View.VISIBLE
+        val cached = if (off) "Weather off" else prefs.cachedWeather
+        binding.textWeather.text = cached
+        binding.textCockpitWeather.text = cached
+        if (off) return
         updateWeatherIcon(prefs.weatherCode)
 
-        lifecycleScope.launch {
-            val loc = if (prefs.cityName == PreferenceHelper.DEFAULT_CITY) {
-                speedometerHelper.getLastKnownLocation()
-            } else {
-                null
-            }
+        weatherJob = lifecycleScope.launch {
+            val loc = if (prefs.weatherMode == WeatherMode.NEARBY && hasWeatherLocation())
+                speedometerHelper.getLastKnownLocation() else null
             val result = weatherService.fetchWeather(loc?.latitude, loc?.longitude)
             binding.textWeather.text = result.displayText
             binding.textCockpitWeather.text = result.displayText
