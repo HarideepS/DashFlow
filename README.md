@@ -44,9 +44,9 @@ Open **System → Privacy & security** inside dashboard settings. Weather change
 
 ## Watch DashFlow in action
 
-The 1.1.0 trailer shows the original Contour dashboard, split-screen navigation and Cockpit.
+The DashFlow 1.1.1 trailer shows Silver Mist, customizable layouts, split-screen navigation and the Cockpit simulator.
 
-https://github.com/user-attachments/assets/0e4b9725-0ec9-4caf-9f2b-23ef41c88623
+https://github.com/user-attachments/assets/bfdf4fc8-d99f-4212-b571-cc8bb429b7cb
 
 ## Navigation, Cockpit and setup
 
